@@ -38,3 +38,4 @@ coverage/
 
 # Vercel CLI link
 .vercel
+.claude/launch.json
