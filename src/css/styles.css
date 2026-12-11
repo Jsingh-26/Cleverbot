@@ -1298,24 +1298,40 @@ body {
 }
 .call-face, .call-face > canvas, .call-video { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; }
 .call-video { object-fit: cover; }
-.call-close {
-  position: absolute; top: max(16px, env(safe-area-inset-top)); left: 16px; z-index: 2;
-  width: 44px; height: 44px; border-radius: 50%; border: 0; cursor: pointer;
-  background: rgba(255,255,255,0.12); color: #fff; display: grid; place-items: center;
+.call-info {
+  position: absolute; top: max(14px, env(safe-area-inset-top)); right: 14px; z-index: 3;
+  width: 40px; height: 40px; border-radius: 50%; border: 0; cursor: pointer;
+  background: rgba(255,255,255,0.10); color: rgba(255,255,255,0.8); display: grid; place-items: center;
 }
-.call-close svg, .call-round svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.call-info svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.call-round svg, .call-start svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .call-round svg.filled { fill: currentColor; stroke: none; }
 .call-status {
   position: absolute; left: 50%; transform: translateX(-50%); z-index: 2;
-  bottom: calc(max(24px, env(safe-area-inset-bottom)) + 96px);
+  bottom: calc(max(28px, env(safe-area-inset-bottom)) + 130px);
   max-width: min(90vw, 28rem); margin: 0; padding: 0.5rem 0.9rem; border-radius: 999px;
   background: rgba(0,0,0,0.55); font-size: 0.9rem; text-align: center;
 }
 .call-controls {
   position: absolute; left: 0; right: 0; z-index: 2;
-  bottom: max(24px, env(safe-area-inset-bottom));
-  display: flex; justify-content: center; gap: 28px;
+  bottom: max(28px, env(safe-area-inset-bottom));
+  display: flex; flex-direction: column; align-items: center; gap: 14px;
 }
+.call-live-row { display: flex; justify-content: center; gap: 28px; }
+.call-start {
+  display: inline-flex; align-items: center; gap: 12px; min-width: 15rem; justify-content: center;
+  height: 64px; padding: 0 2rem; border: 0; border-radius: 999px; cursor: pointer;
+  background: #16a34a; color: #fff; font-size: 1.15rem; font-weight: 600; letter-spacing: .01em;
+  box-shadow: 0 10px 30px rgba(22,163,74,.35); transition: transform .1s, background .15s;
+}
+.call-start:active:not(:disabled) { transform: scale(0.97); }
+.call-start:disabled { background: rgba(255,255,255,0.16); box-shadow: none; cursor: default; }
+.call-type {
+  border: 0; background: rgba(0,0,0,0.35); color: #f3f4f6; cursor: pointer;
+  font-size: 0.98rem; padding: .55rem 1.1rem; border-radius: 999px;
+}
+.call-type:hover { background: rgba(0,0,0,0.5); }
+.call-start:focus-visible, .call-type:focus-visible, .call-info:focus-visible { outline: 3px solid #93c5fd; outline-offset: 3px; }
 .call-round {
   width: 68px; height: 68px; border-radius: 50%; border: 0; cursor: pointer;
   display: grid; place-items: center; color: #fff;
@@ -1323,16 +1339,15 @@ body {
 }
 .call-round:active:not(:disabled) { transform: scale(0.95); }
 .call-round:disabled { opacity: 0.4; cursor: default; }
-.call-round:focus-visible, .call-close:focus-visible { outline: 3px solid #93c5fd; outline-offset: 3px; }
+.call-round:focus-visible { outline: 3px solid #93c5fd; outline-offset: 3px; }
 .call-main { background: #16a34a; }
-.call-screen[data-state="live"] .call-main,
-.call-screen[data-state="connecting"] .call-main { background: #dc2626; }
+.call-main { background: #dc2626; }
 .call-screen[data-state="connecting"] .call-main { animation: call-pulse 1.2s ease-in-out infinite; }
-.call-screen[data-state="idle"] .call-mute { visibility: hidden; }
 .call-mute[aria-pressed="true"] { background: #f9fafb; color: #111827; }
 .call-credit {
-  position: absolute; right: 10px; bottom: 6px; z-index: 2; margin: 0;
-  font-size: 0.65rem; opacity: 0.55;
+  position: absolute; z-index: 3; right: 14px; top: calc(max(14px, env(safe-area-inset-top)) + 48px);
+  max-width: min(20rem, calc(100vw - 28px)); margin: 0; padding: .6rem .8rem; border-radius: .75rem;
+  background: rgba(0,0,0,0.7); font-size: 0.78rem; line-height: 1.45;
 }
 .call-credit a { color: inherit; }
 @keyframes call-pulse { 50% { opacity: 0.7; } }

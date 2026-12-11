@@ -12,6 +12,8 @@ type Props = {
   onSend: (text: string, attachments: ChatAttachment[], forceWebSearch: boolean) => void;
   /** Opens a voice call with Nora; the button shows only when this is set. */
   onCall?: () => void;
+  /** Focus the message box on mount (off while Nora's screen covers the chat). */
+  autoFocus?: boolean;
 };
 
 type SpeechRecognitionLike = {
@@ -39,7 +41,7 @@ function getSpeechRecognitionCtor(): (new () => SpeechRecognitionLike) | null {
   return w.SpeechRecognition || w.webkitSpeechRecognition || null;
 }
 
-export function ChatInput({ disabled, isGenerating, onStop, onSend, onCall }: Props) {
+export function ChatInput({ disabled, isGenerating, onStop, onSend, onCall, autoFocus = true }: Props) {
   const [value, setValue] = useState('');
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [attachError, setAttachError] = useState<string | null>(null);
@@ -325,7 +327,7 @@ export function ChatInput({ disabled, isGenerating, onStop, onSend, onCall }: Pr
           rows={1}
           placeholder={listening ? 'Listening…' : 'Ask me anything...'}
           aria-label="Type your message"
-          autoFocus
+          autoFocus={autoFocus}
           disabled={disabled}
           value={value}
           onChange={(e) => setValue(e.target.value)}

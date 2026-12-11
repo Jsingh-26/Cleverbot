@@ -25,6 +25,7 @@ function readOwnerCode(): string {
 export function useCallMode() {
   const token = useAuthToken();
   const [engine, setEngine] = useState<'gemini' | 'nuance' | null>(null);
+  const [checked, setChecked] = useState(false);
   const [ownerCode] = useState(readOwnerCode);
 
   useEffect(() => {
@@ -34,7 +35,8 @@ export function useCallMode() {
       .then((cfg) => {
         if (!cancelled && (cfg?.engine === 'gemini' || cfg?.engine === 'nuance')) setEngine(cfg.engine);
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => !cancelled && setChecked(true));
     return () => { cancelled = true; };
   }, []);
 
@@ -45,5 +47,5 @@ export function useCallMode() {
     return h;
   }, [ownerCode, token]);
 
-  return { engine, headers };
+  return { engine, checked, headers };
 }

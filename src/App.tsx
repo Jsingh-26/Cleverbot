@@ -15,7 +15,8 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
   const [modelEpoch, setModelEpoch] = useState(0);
-  const [callOpen, setCallOpen] = useState(false);
+  // Nora's screen opens first when calls are available; chat sits behind it.
+  const [call_, setCall] = useState<{ open: boolean; autoStart: boolean }>({ open: true, autoStart: false });
   const call = useCallMode();
 
   // Fresh live ranking on initial load and every new chat.
@@ -91,10 +92,17 @@ export default function App() {
         onThreadCreated={(id) => setActiveThreadId(id)}
         onRequestLogin={openLogin}
         onNewChat={handleNewChat}
-        onCall={call.engine ? () => setCallOpen(true) : undefined}
+        onCall={call.engine ? () => setCall({ open: true, autoStart: true }) : undefined}
+        autoFocusInput={!call_.open}
       />
-      {callOpen && call.engine && (
-        <CallScreen engineName={call.engine} headers={call.headers} onClose={() => setCallOpen(false)} />
+      {call_.open && !call.checked && <div className="call-screen" aria-hidden="true" />}
+      {call_.open && call.engine && (
+        <CallScreen
+          engineName={call.engine}
+          headers={call.headers}
+          autoStart={call_.autoStart}
+          onClose={() => setCall({ open: false, autoStart: false })}
+        />
       )}
       <AuthOverlay open={loginOpen} onClose={closeLogin} />
     </div>

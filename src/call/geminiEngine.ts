@@ -16,6 +16,15 @@ const WS_URL =
 const AVATAR = { url: '/avatars/brunette.glb', body: 'F', avatarMood: 'happy', lipsyncLang: 'en' };
 const HEADAUDIO = '/vendor/headaudio/headaudio.min.mjs';
 
+// Head and shoulders with her head near the top. Her idle sway needs room, so
+// the narrower the screen, the further the camera pulls back (tuned at
+// 412x915 phone, 375x812 phone and a ~0.8 desktop pane).
+function framing(): { cameraDistance: number; cameraY: number } {
+  const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+  const cameraDistance = Math.min(2.2, Math.max(0.9, 0.9 + (0.75 - aspect) * 3.5));
+  return { cameraDistance, cameraY: 0.7 + (cameraDistance - 0.9) * 0.35 };
+}
+
 function toBase64(buf: ArrayBuffer): string {
   const bytes = new Uint8Array(buf);
   let s = '';
@@ -53,6 +62,7 @@ export class GeminiEngine implements CallEngine {
   private liveNote = '';
   private limitTimer: ReturnType<typeof setTimeout> | null = null;
   private onVisibility = () => (document.hidden ? this.head?.stop() : this.head?.start());
+  private onResize = () => this.head?.setView('head', framing());
 
   constructor(private events: CallEvents, private headers: CallHeaders) {}
 
@@ -65,16 +75,17 @@ export class GeminiEngine implements CallEngine {
         ttsEndpoint: 'N/A',
         lipsyncModules: [],
         lipsyncLang: 'en',
-        cameraView: 'head', // head and shoulders: pulled back a little, head near the top
-        cameraDistance: 0.9,
-        cameraY: 0.7,
+        cameraView: 'head',
+        ...framing(),
         cameraRotateEnable: false,
         cameraZoomEnable: false,
         cameraPanEnable: false,
         lightAmbientIntensity: 2,
       });
       await this.head.showAvatar(AVATAR);
+      this.head.setView('head', framing());
       document.addEventListener('visibilitychange', this.onVisibility);
+      window.addEventListener('resize', this.onResize);
       this.events.status('');
     } catch (e) {
       console.error(e);
@@ -287,6 +298,7 @@ export class GeminiEngine implements CallEngine {
   dispose() {
     this.finish('');
     document.removeEventListener('visibilitychange', this.onVisibility);
+    window.removeEventListener('resize', this.onResize);
     try { this.head?.stop(); } catch { /* not started */ }
     this.head = null;
     this.lips = null;
