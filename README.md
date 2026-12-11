@@ -25,7 +25,7 @@ call:  browser ──POST /api/call/token──▶ Vercel Function (caps, one-us
 - **Replies render as Markdown** (marked + highlight.js), sanitized with DOMPurify before they reach the page. HTML files are offered for download only when you explicitly ask for one.
 - **Guests can chat; signed-in users keep history.** Sign-in is email + password or anonymous (Convex Auth). Threads and messages are stored in Convex.
 - **Talk to Nora.** The phone button next to the message box opens a call: just her face, a mute button and the call button. Gemini Live hears and speaks; [TalkingHead](https://github.com/met4citizen/TalkingHead) draws the face and [HeadAudio](https://github.com/met4citizen/HeadAudio) moves her lips from her voice. She's a companion first; she looks up news only when asked.
-- **Android** is the same web app wrapped with Capacitor (`android/`). The call button is hidden there until the app asks for microphone permission.
+- **Android** is the same web app wrapped with Capacitor (`android/`). From the app built in December 2026 on, it loads the Vercel site and can call Nora too (it asks for the microphone the first time); older installs keep loading the Netlify site, chat only.
 
 ## Decisions
 

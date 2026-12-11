@@ -14,6 +14,8 @@ export class NuanceEngine implements CallEngine {
   private ticket = '';
   private limitSeconds: number | null = null;
   private muted = false;
+  private limitTimer: ReturnType<typeof setTimeout> | null = null;
+  private endNote = '';
 
   constructor(private events: CallEvents, private headers: CallHeaders) {}
 
@@ -67,13 +69,15 @@ export class NuanceEngine implements CallEngine {
           this.events.live(this.limitSeconds);
           if (this.muted) void conversation.user.muteAudio();
           void conversation.sendInterfaceEvent({ type: 'response.create', response: { instructions: `${nowLine()} ${GREETING}` } });
-          if (this.limitSeconds) setTimeout(() => this.hangUp('That was the end of the demo call.'), this.limitSeconds * 1000);
+          this.endNote = '';
+          if (this.limitSeconds) this.limitTimer = setTimeout(() => this.hangUp('That was the end of the demo call.'), this.limitSeconds * 1000);
           break;
         case 'network-changed':
           if (event.quality === 'poor' || event.quality === 'lost') this.events.status(`Connection ${event.quality}…`);
           break;
         case 'session-ended':
-          this.events.ended('');
+          this.clearLimit();
+          this.events.ended(this.endNote);
           break;
       }
     });
@@ -116,12 +120,20 @@ export class NuanceEngine implements CallEngine {
     if (user) void (muted ? user.muteAudio() : user.unmuteAudio()).catch(() => {});
   }
 
+  private clearLimit() {
+    if (this.limitTimer) clearTimeout(this.limitTimer);
+    this.limitTimer = null;
+  }
+
   hangUp(text = '') {
+    this.clearLimit();
+    this.endNote = text;
     void this.conversation?.disconnect();
     this.events.ended(text);
   }
 
   dispose() {
+    this.clearLimit();
     void this.conversation?.disconnect();
     this.video?.remove();
     this.audio?.remove();

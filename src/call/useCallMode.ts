@@ -1,9 +1,8 @@
 // Decides whether Cleverbot offers a call with Nora, and builds the caller's
-// identity headers. Calls are hidden on the Android app (its WebView has no
-// microphone permission yet) and when the server has no voice engine.
+// identity headers. Calls are hidden when the server has no voice engine
+// (as on the old Netlify site, which older Android installs still load).
 import { useCallback, useEffect, useState } from 'react';
 import { useAuthToken } from '@convex-dev/auth/react';
-import { Capacitor } from '@capacitor/core';
 import type { CallHeaders } from './types';
 
 const CODE_KEY = 'cleverbot.callCode';
@@ -29,7 +28,6 @@ export function useCallMode() {
   const [ownerCode] = useState(readOwnerCode);
 
   useEffect(() => {
-    if (Capacitor.isNativePlatform()) return;
     let cancelled = false;
     fetch('/api/call/config')
       .then((r) => (r.ok ? r.json() : null))

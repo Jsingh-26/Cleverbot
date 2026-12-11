@@ -65,7 +65,7 @@ export class GeminiEngine implements CallEngine {
         ttsEndpoint: 'N/A',
         lipsyncModules: [],
         lipsyncLang: 'en',
-        cameraView: 'upper',
+        cameraView: 'head',
         cameraRotateEnable: false,
         cameraZoomEnable: false,
         cameraPanEnable: false,

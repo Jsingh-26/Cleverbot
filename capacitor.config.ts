@@ -5,7 +5,7 @@ const config: CapacitorConfig = {
   appName: 'Cleverbot',
   webDir: 'dist',
   server: {
-    url: 'https://cleverbot.netlify.app',
+    url: 'https://jaspreet-cleverbot.vercel.app',
     cleartext: false,
     androidScheme: 'https',
   },
