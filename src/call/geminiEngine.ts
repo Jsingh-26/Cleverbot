@@ -77,6 +77,14 @@ export class GeminiEngine implements CallEngine {
         lipsyncLang: 'en',
         cameraView: 'head',
         ...framing(),
+        // Keep her upright and facing you: the library's idle poses lean and
+        // turn her body; 0.15 keeps 15% of that sway. More eye contact, smaller
+        // head turns, so she looks at you most of the time but still moves.
+        modelMovementFactor: 0.15,
+        avatarIdleEyeContact: 0.7,
+        avatarIdleHeadMove: 0.3,
+        avatarSpeakingEyeContact: 0.85,
+        avatarSpeakingHeadMove: 0.4,
         cameraRotateEnable: false,
         cameraZoomEnable: false,
         cameraPanEnable: false,
