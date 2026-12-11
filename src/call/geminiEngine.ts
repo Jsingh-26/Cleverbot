@@ -16,13 +16,25 @@ const WS_URL =
 const AVATAR = { url: '/avatars/brunette.glb', body: 'F', avatarMood: 'happy', lipsyncLang: 'en' };
 const HEADAUDIO = '/vendor/headaudio/headaudio.min.mjs';
 
-// Head and shoulders with her head near the top. Her idle sway needs room, so
-// the narrower the screen, the further the camera pulls back (tuned at
-// 412x915 phone, 375x812 phone and a ~0.8 desktop pane).
+// Face close-up, like a video call: head and neck fill the screen, so her
+// arms are never in shot and nothing moves in and out at the edges. Tuned at
+// 412x915 (head top ~12% down, chin ~59%). Wide screens get head and shoulders.
 function framing(): { cameraDistance: number; cameraY: number } {
   const aspect = window.innerWidth / Math.max(1, window.innerHeight);
-  const cameraDistance = Math.min(2.2, Math.max(0.9, 0.9 + (0.75 - aspect) * 3.5));
-  return { cameraDistance, cameraY: 0.7 + (cameraDistance - 0.9) * 0.35 };
+  return aspect < 0.8 ? { cameraDistance: 0.6, cameraY: 0.6 } : { cameraDistance: 0.9, cameraY: 0.7 };
+}
+
+// She stands relaxed with her arms at her sides: the library's idle poses
+// (hand on hip, wide stance, body turn) are replaced with its straight pose,
+// and her idle body turn is kept small.
+type Anim = { name: string; idle?: { vs: Record<string, unknown> }; [k: string]: unknown };
+function calmPoses(head: { animMoods?: Record<string, { anims: Anim[] }> }) {
+  for (const mood of Object.values(head.animMoods ?? {})) {
+    mood.anims = mood.anims.map((a) =>
+      a.name === 'pose' ? { name: 'pose', alt: [{ delay: [5000, 30000], vs: { pose: ['straight'] } }] } : a,
+    );
+    for (const a of mood.anims) if (a.name === 'head' && a.idle) a.idle.vs.bodyRotateY = [[-0.12, 0.12]];
+  }
 }
 
 // Says what stopped the mic, in words a caller can act on.
@@ -104,7 +116,10 @@ export class GeminiEngine implements CallEngine {
         cameraPanEnable: false,
         lightAmbientIntensity: 2,
       });
+      calmPoses(this.head);
       await this.head.showAvatar(AVATAR);
+      this.head.poseName = 'straight';
+      this.head.setPoseFromTemplate(this.head.poseTemplates.straight, 0);
       this.head.setView('head', framing());
       document.addEventListener('visibilitychange', this.onVisibility);
       window.addEventListener('resize', this.onResize);
