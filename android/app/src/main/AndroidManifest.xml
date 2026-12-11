@@ -42,5 +42,7 @@
     <!-- Capacitor asks for this alongside RECORD_AUDIO when the page wants the mic;
          undeclared, Android refuses it and the mic request is denied. -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- "Check for updates" downloads the new APK and hands it to the installer. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 </manifest>

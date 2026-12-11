@@ -26,7 +26,9 @@ import { requestsHtmlFile } from '../lib/fileIntent';
 const MAX_HISTORY_MESSAGES = 24;
 
 type CleverbotUpdatesPlugin = {
-  checkForUpdates: () => Promise<{ updateAvailable: boolean }>;
+  // state comes from the GitHub-release updater (Dec 2026 builds on); older
+  // Firebase builds return only updateAvailable.
+  checkForUpdates: () => Promise<{ updateAvailable: boolean; state?: 'up-to-date' | 'allow-installs' | 'installing' }>;
 };
 const CleverbotUpdates = registerPlugin<CleverbotUpdatesPlugin>('CleverbotUpdates');
 
@@ -320,10 +322,23 @@ export function ChatPane({ activeThreadId, onThreadCreated, onRequestLogin, onNe
   const checkForUpdates = useCallback(async () => {
     setUpdateStatus('Checking…');
     try {
-      const { updateAvailable } = await CleverbotUpdates.checkForUpdates();
-      setUpdateStatus(updateAvailable ? 'Update opened' : 'Up to date');
+      const { updateAvailable, state } = await CleverbotUpdates.checkForUpdates();
+      setUpdateStatus(
+        state === 'allow-installs'
+          ? 'Allow installs from Cleverbot, then check again'
+          : updateAvailable
+            ? 'Installing update…'
+            : 'Up to date',
+      );
     } catch (error) {
-      setUpdateStatus(error instanceof Error ? error.message : 'Update check failed');
+      const message = error instanceof Error ? error.message : '';
+      if (/tester/i.test(message)) {
+        // An older build that only knew Firebase: send them to the latest release.
+        window.open('https://github.com/Jsingh-26/Cleverbot/releases/latest', '_blank');
+        setUpdateStatus('Get the new app from GitHub');
+      } else {
+        setUpdateStatus(message || 'Update check failed');
+      }
     } finally {
       window.setTimeout(() => setUpdateStatus(null), 3500);
     }
