@@ -25,6 +25,20 @@ function framing(): { cameraDistance: number; cameraY: number } {
   return { cameraDistance, cameraY: 0.7 + (cameraDistance - 0.9) * 0.35 };
 }
 
+// Says what stopped the mic, in words a caller can act on.
+function micProblem(e: unknown): string {
+  const name = (e as { name?: string })?.name ?? '';
+  const inApp = !!(window as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.();
+  if (name === 'NotAllowedError' || name === 'SecurityError') {
+    return inApp
+      ? "Nora can't hear you: turn on Microphone in Settings > Apps > Cleverbot > Permissions, then call again."
+      : "Nora can't hear you: allow the microphone (the icon beside the address bar), then call again.";
+  }
+  if (name === 'NotFoundError') return "Nora can't hear you: no microphone found on this device.";
+  if (name === 'NotReadableError') return "Nora can't hear you: another app is using the microphone.";
+  return `Nora can't hear you: the microphone didn't start (${name || 'unknown error'}).`;
+}
+
 function toBase64(buf: ArrayBuffer): string {
   const bytes = new Uint8Array(buf);
   let s = '';
@@ -132,7 +146,8 @@ export class GeminiEngine implements CallEngine {
     }
   }
 
-  private async startMic(): Promise<boolean> {
+  /** '' when the mic is on, otherwise a note saying what to do. */
+  private async startMic(): Promise<string> {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
@@ -145,10 +160,10 @@ export class GeminiEngine implements CallEngine {
       ctx.createMediaStreamSource(stream).connect(node);
       this.mic = { ctx, stream };
       this.setMuted(this.muted);
-      return true;
+      return '';
     } catch (e) {
       console.warn('no microphone:', e);
-      return false;
+      return micProblem(e);
     }
   }
 
@@ -285,9 +300,8 @@ export class GeminiEngine implements CallEngine {
         this.limitTimer = setTimeout(() => this.finish('That was the end of the demo call.'), limitSeconds * 1000);
       }
       this.events.live(limitSeconds);
-      const hasMic = await this.startMic();
+      this.liveNote = await this.startMic();
       if (!this.live) { this.stopMic(); return; }
-      this.liveNote = hasMic ? '' : 'Microphone blocked. Allow it in the browser and call again.';
       this.events.status(this.liveNote);
     } catch (e) {
       this.finish((e as Error).message || "Couldn't start the call.");
