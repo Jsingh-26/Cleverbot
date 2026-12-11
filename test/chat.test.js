@@ -1,6 +1,6 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import handler, { needsWebSearch } from '../netlify/functions/chat.mjs';
+import handler, { needsWebSearch } from '../server/chat.mjs';
 
 const ORIGINAL_FETCH = globalThis.fetch;
 const ORIGINAL_KEY = process.env.OPENROUTER_API_KEY;

@@ -2,7 +2,7 @@
 //
 // There is deliberately NO API key here. The browser only talks to the
 // same-origin serverless functions below, which hold the OpenRouter key on
-// the server (netlify/functions/chat.mjs).
+// the server (server/chat.mjs).
 //
 // Model preference is NOT curated here. On each new chat (and initial load)
 // the client calls GET /api/models, which ranks live OpenRouter :free models.

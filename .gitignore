@@ -35,3 +35,6 @@ coverage/
 
 # Convex local
 .convex/
+
+# Vercel CLI link
+.vercel

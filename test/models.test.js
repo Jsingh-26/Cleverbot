@@ -1,7 +1,7 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import handler from '../netlify/functions/models.mjs';
-import { detectTask, scoreModel } from '../netlify/functions/lib/openrouter-models.mjs';
+import handler from '../server/models.mjs';
+import { detectTask, scoreModel } from '../server/lib/openrouter-models.mjs';
 
 const ORIGINAL_FETCH = globalThis.fetch;
 
