@@ -10,6 +10,8 @@ type Props = {
   isGenerating?: boolean;
   onStop?: () => void;
   onSend: (text: string, attachments: ChatAttachment[], forceWebSearch: boolean) => void;
+  /** Opens a voice call with Nora; the button shows only when this is set. */
+  onCall?: () => void;
 };
 
 type SpeechRecognitionLike = {
@@ -37,7 +39,7 @@ function getSpeechRecognitionCtor(): (new () => SpeechRecognitionLike) | null {
   return w.SpeechRecognition || w.webkitSpeechRecognition || null;
 }
 
-export function ChatInput({ disabled, isGenerating, onStop, onSend }: Props) {
+export function ChatInput({ disabled, isGenerating, onStop, onSend, onCall }: Props) {
   const [value, setValue] = useState('');
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [attachError, setAttachError] = useState<string | null>(null);
@@ -352,6 +354,20 @@ export function ChatInput({ disabled, isGenerating, onStop, onSend }: Props) {
           </svg>
           {listening && <span className="mic-listening-label">Listening…</span>}
         </button>
+
+        {onCall && (
+          <button
+            type="button"
+            className="mic-btn call-btn"
+            aria-label="Talk to Nora (voice call)"
+            title="Talk to Nora"
+            onClick={onCall}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2" />
+            </svg>
+          </button>
+        )}
 
         {isGenerating ? (
           <button id="stop" type="button" aria-label="Stop generating" onClick={onStop}>

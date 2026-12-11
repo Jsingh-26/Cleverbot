@@ -5,6 +5,8 @@ import { Sidebar } from './components/Sidebar';
 import { ChatPane } from './components/ChatPane';
 import { AuthOverlay } from './components/AuthOverlay';
 import { refreshSessionModels } from './lib/api';
+import { CallScreen } from './call/CallScreen';
+import { useCallMode } from './call/useCallMode';
 
 export default function App() {
   const { isAuthenticated } = useConvexAuth();
@@ -13,6 +15,8 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
   const [modelEpoch, setModelEpoch] = useState(0);
+  const [callOpen, setCallOpen] = useState(false);
+  const call = useCallMode();
 
   // Fresh live ranking on initial load and every new chat.
   useEffect(() => {
@@ -87,7 +91,11 @@ export default function App() {
         onThreadCreated={(id) => setActiveThreadId(id)}
         onRequestLogin={openLogin}
         onNewChat={handleNewChat}
+        onCall={call.engine ? () => setCallOpen(true) : undefined}
       />
+      {callOpen && call.engine && (
+        <CallScreen engineName={call.engine} headers={call.headers} onClose={() => setCallOpen(false)} />
+      )}
       <AuthOverlay open={loginOpen} onClose={closeLogin} />
     </div>
   );

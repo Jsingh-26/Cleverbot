@@ -35,9 +35,10 @@ type Props = {
   onThreadCreated: (id: Id<'threads'>) => void;
   onRequestLogin: () => void;
   onNewChat: () => void;
+  onCall?: () => void;
 };
 
-export function ChatPane({ activeThreadId, onThreadCreated, onRequestLogin, onNewChat }: Props) {
+export function ChatPane({ activeThreadId, onThreadCreated, onRequestLogin, onNewChat, onCall }: Props) {
   const { isAuthenticated } = useConvexAuth();
   const { resolved, toggleTheme } = useTheme();
   const createThread = useMutation(api.threads.createThread);
@@ -383,6 +384,7 @@ export function ChatPane({ activeThreadId, onThreadCreated, onRequestLogin, onNe
         isGenerating={isProcessing}
         onStop={stopGenerating}
         onSend={(text, attachments, forceWebSearch) => void sendMessage(text, attachments, forceWebSearch)}
+        onCall={onCall}
       />
     </div>
   );

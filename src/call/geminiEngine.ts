@@ -1,0 +1,292 @@
+// Gemini Live engine: Nora's ears, voice and brain come from Gemini Live (free
+// tier); her face is a 3D avatar drawn in the browser by TalkingHead and
+// lip-synced from her voice by HeadAudio. Ported from Jsingh-26/nora-news.
+//
+// Hard-won details kept from there:
+// - head.streamStart() creates a new 24 kHz AudioContext, so HeadAudio must be
+//   built after it, on that context, or no visemes come out.
+// - The mic starts after the socket is up, so a permission prompt can't stall setup.
+// - Mute disables the track (silence is still sent), so Gemini's 120 s
+//   inactivity close doesn't end a muted call.
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { GREETING, nowLine, runSearch, tokenError, type CallEngine, type CallEvents, type CallHeaders } from './types';
+
+const WS_URL =
+  'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
+const AVATAR = { url: '/avatars/brunette.glb', body: 'F', avatarMood: 'happy', lipsyncLang: 'en' };
+const HEADAUDIO = '/vendor/headaudio/headaudio.min.mjs';
+
+function toBase64(buf: ArrayBuffer): string {
+  const bytes = new Uint8Array(buf);
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+function fromBase64(b64: string): ArrayBuffer {
+  const s = atob(b64);
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out.buffer;
+}
+
+function closeReason(ev: CloseEvent): string {
+  const r = String(ev.reason || '');
+  if (/quota/i.test(r)) return "Nora's free allowance is used up for now. Try again later.";
+  if (/inactivity/i.test(r)) return 'The call ended after two minutes of silence.';
+  if (/expire/i.test(r)) return 'That was the end of the demo call.';
+  return 'The call ended.';
+}
+
+export class GeminiEngine implements CallEngine {
+  private head: any = null;
+  private lips: any = null;
+  private ws: WebSocket | null = null;
+  private handle: string | null = null;
+  private ticket = '';
+  private mic: { ctx: AudioContext; stream: MediaStream } | null = null;
+  private live = false;
+  private ending = false;
+  private reconnecting = false;
+  private ready = false;
+  private muted = false;
+  private liveNote = '';
+  private limitTimer: ReturnType<typeof setTimeout> | null = null;
+  private onVisibility = () => (document.hidden ? this.head?.stop() : this.head?.start());
+
+  constructor(private events: CallEvents, private headers: CallHeaders) {}
+
+  async prepare(el: HTMLElement): Promise<void> {
+    if (this.head) return;
+    this.events.status('Loading Nora…');
+    try {
+      const { TalkingHead } = await import('@met4citizen/talkinghead');
+      this.head = new TalkingHead(el, {
+        ttsEndpoint: 'N/A',
+        lipsyncModules: [],
+        lipsyncLang: 'en',
+        cameraView: 'upper',
+        cameraRotateEnable: false,
+        cameraZoomEnable: false,
+        cameraPanEnable: false,
+        lightAmbientIntensity: 2,
+      });
+      await this.head.showAvatar(AVATAR);
+      document.addEventListener('visibilitychange', this.onVisibility);
+      this.events.status('');
+    } catch (e) {
+      console.error(e);
+      this.events.status("Nora's face didn't load; she can still talk.");
+    }
+  }
+
+  private async startVoice() {
+    const head = this.head;
+    if (!head) return;
+    await head.streamStart(
+      { sampleRate: 24000, lipsyncType: 'visemes', waitForAudioChunks: false },
+      null,
+      () => { if (this.ending) this.finish(''); },
+      null,
+      null,
+    );
+    await head.audioCtx.resume();
+    head.start();
+    if (this.lips?.context === head.audioCtx) return;
+    try {
+      const { HeadAudio } = await import(/* @vite-ignore */ HEADAUDIO);
+      await head.audioCtx.audioWorklet.addModule('/vendor/headaudio/headworklet.min.mjs');
+      const lips = new HeadAudio(head.audioCtx, { visemeMinMs: 120 });
+      await lips.loadModel('/vendor/headaudio/model-en-mixed.bin');
+      head.audioStreamGainNode.connect(lips);
+      lips.onvalue = (key: string, value: number) => {
+        Object.assign(head.mtAvatar[key], { newvalue: value, needsUpdate: true });
+        if (value > 0.2) (window as any).noraLipFrames = ((window as any).noraLipFrames ?? 0) + 1; // read by tests
+      };
+      head.opt.update = lips.update.bind(lips);
+      lips.start();
+      this.lips = lips;
+    } catch (e) {
+      console.warn('lip-sync unavailable:', e);
+    }
+  }
+
+  private async startMic(): Promise<boolean> {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+      });
+      const ctx = new AudioContext({ sampleRate: 16000 });
+      await ctx.audioWorklet.addModule('/mic-worklet.js');
+      const node = new AudioWorkletNode(ctx, 'mic-pcm');
+      node.port.onmessage = (e) =>
+        this.send({ realtimeInput: { audio: { data: toBase64(e.data), mimeType: 'audio/pcm;rate=16000' } } });
+      ctx.createMediaStreamSource(stream).connect(node);
+      this.mic = { ctx, stream };
+      this.setMuted(this.muted);
+      return true;
+    } catch (e) {
+      console.warn('no microphone:', e);
+      return false;
+    }
+  }
+
+  private stopMic() {
+    if (!this.mic) return;
+    this.mic.stream.getTracks().forEach((t) => t.stop());
+    void this.mic.ctx.close();
+    this.mic = null;
+  }
+
+  private send(msg: unknown) {
+    if (this.ready && this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
+  }
+
+  private async mintToken(): Promise<{ token: string; limitSeconds: number | null }> {
+    const r = await fetch('/api/call/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...this.headers() },
+      body: JSON.stringify({ handle: this.handle }),
+    });
+    if (!r.ok) throw await tokenError(r);
+    const data = await r.json();
+    this.ticket = data.ticket;
+    return { token: data.token, limitSeconds: data.limitSeconds ?? null };
+  }
+
+  private openSocket(token: string, greet: boolean): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const sock = new WebSocket(`${WS_URL}?access_token=${encodeURIComponent(token)}`);
+      this.ws = sock;
+      this.ready = false;
+      let opened = false;
+      sock.onopen = () => sock.send(JSON.stringify({ setup: {} }));
+      sock.onmessage = async (ev) => {
+        const msg = JSON.parse(typeof ev.data === 'string' ? ev.data : await ev.data.text());
+        if (msg.setupComplete) {
+          this.ready = opened = true;
+          resolve();
+          if (greet) this.send({ realtimeInput: { text: `(${nowLine()} ${GREETING})` } });
+          return;
+        }
+        this.onMessage(msg);
+      };
+      sock.onclose = (ev) => {
+        if (!opened) reject(new Error(closeReason(ev)));
+        else if (sock === this.ws) this.onClosed(ev);
+      };
+    });
+  }
+
+  private onMessage(msg: any) {
+    const head = this.head;
+    const sc = msg.serverContent;
+    if (sc) {
+      for (const part of sc.modelTurn?.parts ?? []) {
+        if (part.inlineData?.data && head) head.streamAudio({ audio: fromBase64(part.inlineData.data) });
+      }
+      if (sc.interrupted) head?.streamInterrupt();
+      if (sc.turnComplete) head?.streamNotifyEnd();
+    }
+    if (msg.toolCall) for (const call of msg.toolCall.functionCalls ?? []) void this.onToolCall(call);
+    const upd = msg.sessionResumptionUpdate;
+    if (upd?.resumable && upd.newHandle) this.handle = upd.newHandle;
+    if (msg.goAway) void this.reconnect();
+  }
+
+  private async onToolCall(call: any) {
+    if (call.name === 'end_call') {
+      this.ending = true;
+      this.send({ toolResponse: { functionResponses: [{ id: call.id, name: call.name, response: { ok: true, scheduling: 'SILENT' } }] } });
+      setTimeout(() => this.ending && this.finish(''), 8000);
+      return;
+    }
+    const query = typeof call.args?.query === 'string' ? call.args.query.trim() : '';
+    const result =
+      call.name === 'search_news' && query
+        ? await runSearch(query, this.ticket)
+        : { error: { message: call.name === 'search_news' ? 'search_news needs a query' : `Unknown tool ${call.name}` } };
+    this.send({ toolResponse: { functionResponses: [{ id: call.id, name: call.name, response: { ...result, scheduling: 'WHEN_IDLE' } }] } });
+  }
+
+  // Gemini ends each connection after about 10 minutes (goAway first). Uncapped
+  // callers carry on through the resumption handle; demo calls just end.
+  private async reconnect() {
+    if (!this.live || this.reconnecting) return;
+    if (!this.handle) { this.finish('The call ended.'); return; }
+    this.reconnecting = true;
+    this.events.status('Reconnecting…');
+    const old = this.ws;
+    try {
+      const { token } = await this.mintToken();
+      await this.openSocket(token, false);
+      this.events.status(this.liveNote);
+    } catch (e) {
+      this.finish((e as Error).message);
+    } finally {
+      this.reconnecting = false;
+      try { old?.close(1000); } catch { /* already closed */ }
+    }
+  }
+
+  private onClosed(ev: CloseEvent) {
+    if (!this.live) return;
+    if (/quota|inactivity|expire/i.test(ev.reason || '') || !this.handle) { this.finish(closeReason(ev)); return; }
+    void this.reconnect();
+  }
+
+  private finish(text: string) {
+    if (!this.live && !this.ws) return;
+    this.live = false;
+    this.ending = false;
+    this.handle = null;
+    if (this.limitTimer) clearTimeout(this.limitTimer);
+    this.limitTimer = null;
+    this.stopMic();
+    const sock = this.ws;
+    this.ws = null;
+    this.ready = false;
+    try { sock?.close(1000); } catch { /* already closed */ }
+    try { this.head?.streamStop(); } catch { /* not streaming */ }
+    this.events.ended(text);
+  }
+
+  async start(): Promise<void> {
+    this.live = true;
+    this.handle = null;
+    this.events.status('');
+    try {
+      await this.startVoice(); // first, while the click still counts as a user gesture
+      const { token, limitSeconds } = await this.mintToken();
+      await this.openSocket(token, true);
+      if (limitSeconds) {
+        // The server's token expires then too; this just ends it tidily.
+        this.limitTimer = setTimeout(() => this.finish('That was the end of the demo call.'), limitSeconds * 1000);
+      }
+      this.events.live(limitSeconds);
+      const hasMic = await this.startMic();
+      if (!this.live) { this.stopMic(); return; }
+      this.liveNote = hasMic ? '' : 'Microphone blocked. Allow it in the browser and call again.';
+      this.events.status(this.liveNote);
+    } catch (e) {
+      this.finish((e as Error).message || "Couldn't start the call.");
+    }
+  }
+
+  setMuted(muted: boolean) {
+    this.muted = muted;
+    this.mic?.stream.getAudioTracks().forEach((t) => { t.enabled = !muted; });
+  }
+
+  hangUp() {
+    this.finish('');
+  }
+
+  dispose() {
+    this.finish('');
+    document.removeEventListener('visibilitychange', this.onVisibility);
+    try { this.head?.stop(); } catch { /* not started */ }
+    this.head = null;
+    this.lips = null;
+  }
+}
