@@ -1281,7 +1281,7 @@ body {
   .empty-state { min-height: 58vh; padding: 2rem .45rem; }
 }
 @media (max-width: 380px) {
-  .mic-btn { display: none; }
+  .mic-btn:not(.call-btn) { display: none; }
   .starter-grid { grid-template-columns: 1fr; }
   .starter-grid span:nth-child(n+3) { display: none; }
 }
