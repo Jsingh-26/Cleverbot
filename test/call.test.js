@@ -54,3 +54,14 @@ test('nuance token answers 503 until NUANCE_API_KEY is set', async () => {
   const r = await nuance(post({}));
   assert.equal(r.status, 503);
 });
+
+test('CALL_LIMITS=off admits everyone uncapped without counting', async () => {
+  const { admitCall } = await import('../server/call/guard.mjs');
+  process.env.CALL_LIMITS = 'off';
+  try {
+    const admit = await admitCall(new Request('https://x/api/call/token', { method: 'POST' }), { resuming: true });
+    assert.deepEqual(admit, { ok: true, uncapped: true, seconds: null });
+  } finally {
+    delete process.env.CALL_LIMITS;
+  }
+});

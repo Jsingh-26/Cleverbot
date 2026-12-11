@@ -97,7 +97,8 @@ No Google/GitHub OAuth client is required.
 | `CALL_TICKET_SECRET` | Vercel | Signs the tickets that let a call use search |
 | `ACCESS_CODE` | Vercel | Owner's code for uncapped calls |
 | `NORA_UNCAPPED_EMAILS` | Vercel, optional | Comma-separated signed-in emails with uncapped calls |
-| `GUEST_CALL_SECONDS`, `GUEST_CALLS_PER_DAY`, `GUEST_CALLS_PER_IP` | Vercel, optional | Defaults 180, 20, 3 |
+| `CALL_LIMITS` | Vercel, optional | `off` = no call limits for anyone, nothing counted (set in production since Dec 2026). Unset to use the guest caps below |
+| `GUEST_CALL_SECONDS`, `GUEST_CALLS_PER_DAY`, `GUEST_CALLS_PER_IP` | Vercel, optional | Defaults 180, 20, 3 (production sets 50 a day) |
 | `NUANCE_API_KEY`, `ENGINE=nuance` | Vercel, later | Switches calls to Nuance Live |
 
 Do **not** put `OPENROUTER_API_KEY` in Convex or any `VITE_*` client variable. **Never commit real secrets.**

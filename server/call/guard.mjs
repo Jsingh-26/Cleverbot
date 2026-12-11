@@ -90,6 +90,9 @@ async function takeGuestSlot(request) {
  * Returns { ok: true, uncapped, seconds } or { ok: false, status, error }.
  */
 export async function admitCall(request, { resuming = false } = {}) {
+  // CALL_LIMITS=off (owner's choice, Dec 2026): everyone calls like the owner,
+  // signed in or not; nothing is counted. Unset it to bring the guest caps back.
+  if (process.env.CALL_LIMITS === 'off') return { ok: true, uncapped: true, seconds: null };
   if (await isUncapped(request)) return { ok: true, uncapped: true, seconds: null };
   if (resuming) return { ok: false, status: 403, error: 'Demo calls can’t be resumed.' };
   try {
