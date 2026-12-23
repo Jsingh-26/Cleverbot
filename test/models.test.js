@@ -175,6 +175,19 @@ describe('models function (live ranking)', () => {
         assert.equal(response.status, 502);
     });
 
+    it('sets CDN edge cache headers on 200 and no-store on errors', async () => {
+        globalThis.fetch = async () => new Response(openrouterPayload(['acme/chat:free']), { status: 200 });
+        const ok = await handler(get());
+        assert.equal(ok.status, 200);
+        assert.match(ok.headers.get('Cache-Control') ?? '', /s-maxage=900/);
+        assert.match(ok.headers.get('Cache-Control') ?? '', /stale-while-revalidate=1800/);
+
+        globalThis.fetch = async () => { throw new Error('network down'); };
+        const err = await handler(get());
+        assert.equal(err.status, 502);
+        assert.equal(err.headers.get('Cache-Control'), 'no-store');
+    });
+
     it('rejects non-GET requests', async () => {
         const response = await handler(new Request('https://example.net/api/models', {
             method: 'POST',

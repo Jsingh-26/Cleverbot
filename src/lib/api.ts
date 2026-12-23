@@ -15,6 +15,14 @@ const readErrorMessage = async (response: Response) => {
   return `Request failed with HTTP ${response.status}`;
 };
 
+const readOwnerAccessCode = (): string | null => {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage.getItem('cleverbot.callCode') : null;
+  } catch {
+    return null;
+  }
+};
+
 export type ContentPart =
   | { type: 'text'; text: string }
   | { type: 'image_url'; image_url: { url: string } };
@@ -34,6 +42,9 @@ export type ApiRequestResult =
       status?: number;
       modelId?: string;
       aborted?: boolean;
+      timedOut?: boolean;
+      rateLimited?: boolean;
+      retryAfter?: number;
     };
 
 export type RankedModel = {
@@ -159,6 +170,7 @@ export const makeApiRequest = async (
   {
     maxRetries = 2,
     signal,
+    timeoutMs,
     temperature = 0.7,
     models,
     /** Prefer server-side auto routing (model omitted / "auto"). */
@@ -167,6 +179,7 @@ export const makeApiRequest = async (
   }: {
     maxRetries?: number;
     signal?: AbortSignal;
+    timeoutMs?: number;
     temperature?: number;
     models?: string[];
     auto?: boolean;
@@ -179,8 +192,44 @@ export const makeApiRequest = async (
     return { success: false, error: `No model configured at index ${modelIndex}` };
   }
 
+  const deadline = typeof timeoutMs === 'number' && timeoutMs > 0 ? Date.now() + timeoutMs : null;
+
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    let attemptController: AbortController | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let timedOut = false;
+
+    const onExternalAbort = () => attemptController?.abort();
+
     try {
+      let fetchSignal: AbortSignal | undefined = signal;
+      if (deadline !== null) {
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) {
+          return {
+            success: false,
+            error: 'Request timed out',
+            timedOut: true,
+            modelId: explicitId,
+          };
+        }
+        attemptController = new AbortController();
+        if (signal?.aborted) {
+          return {
+            success: false,
+            error: 'Request cancelled',
+            aborted: true,
+            modelId: explicitId,
+          };
+        }
+        signal?.addEventListener('abort', onExternalAbort, { once: true });
+        timer = setTimeout(() => {
+          timedOut = true;
+          attemptController?.abort();
+        }, remaining);
+        fetchSignal = attemptController.signal;
+      }
+
       const payload: Record<string, unknown> = {
         messages,
         temperature,
@@ -189,17 +238,48 @@ export const makeApiRequest = async (
       };
       payload.model = auto ? 'auto' : explicitId;
 
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      const ownerCode = readOwnerAccessCode();
+      if (ownerCode) headers['x-access-code'] = ownerCode;
+
       const response = await fetch(CHAT_ENDPOINT, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify(payload),
-        signal,
+        signal: fetchSignal,
       });
+
+      if (timer) clearTimeout(timer);
+      signal?.removeEventListener('abort', onExternalAbort);
 
       if (!response.ok) {
         const error = await readErrorMessage(response);
+        const retryAfterHeader = response.headers.get('Retry-After');
+        const retryAfter = retryAfterHeader ? Number(retryAfterHeader) : undefined;
+        // Our own per-IP rate limit includes Retry-After; don't burn retries against it.
+        if (response.status === 429 && Number.isFinite(retryAfter) && (retryAfter ?? 0) > 0) {
+          return {
+            success: false,
+            error,
+            status: 429,
+            rateLimited: true,
+            retryAfter,
+            modelId: resolveModelIdFromResponse(response, explicitId),
+          };
+        }
+
         if (isRetryable(response.status) && attempt < maxRetries) {
-          await sleep(2 ** attempt * 1000);
+          const delay = 2 ** attempt * 1000;
+          if (deadline !== null && Date.now() + delay >= deadline) {
+            return {
+              success: false,
+              error,
+              status: response.status,
+              timedOut: true,
+              modelId: resolveModelIdFromResponse(response, explicitId),
+            };
+          }
+          await sleep(delay);
           continue;
         }
         return {
@@ -216,8 +296,19 @@ export const makeApiRequest = async (
         modelId: resolveModelIdFromResponse(response, explicitId),
       };
     } catch (error) {
+      if (timer) clearTimeout(timer);
+      signal?.removeEventListener('abort', onExternalAbort);
+
       const err = error as Error;
-      if (err.name === 'AbortError') {
+      if (timedOut) {
+        return {
+          success: false,
+          error: 'Request timed out',
+          timedOut: true,
+          modelId: explicitId,
+        };
+      }
+      if (err.name === 'AbortError' || signal?.aborted) {
         return {
           success: false,
           error: 'Request cancelled',
@@ -228,7 +319,16 @@ export const makeApiRequest = async (
       if (attempt === maxRetries) {
         return { success: false, error: err.message, modelId: explicitId };
       }
-      await sleep(2 ** attempt * 1000);
+      const delay = 2 ** attempt * 1000;
+      if (deadline !== null && Date.now() + delay >= deadline) {
+        return {
+          success: false,
+          error: 'Request timed out',
+          timedOut: true,
+          modelId: explicitId,
+        };
+      }
+      await sleep(delay);
     }
   }
 

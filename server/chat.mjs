@@ -1,8 +1,8 @@
-// Cleverbot chat proxy (Netlify Function v2).
+// Cleverbot chat proxy (Vercel / Netlify serverless function).
 //
 // The OpenRouter API key lives ONLY here, on the server side — the browser
-// never sees it. This function validates incoming requests and forwards them
-// to OpenRouter, streaming the SSE response back to the client.
+// never sees it. This function validates incoming requests, enforces per-IP
+// rate limiting, and forwards them to OpenRouter, streaming SSE back.
 //
 // Model selection:
 //   - Explicit `:free` model id (or `openrouter/free`) is used as-is.
@@ -15,8 +15,13 @@ import {
     fetchRankedFreeModels,
     OPENROUTER_FREE_ROUTER
 } from './lib/openrouter-models.mjs';
+import { checkRateLimit, rateLimitResponse } from './lib/rate-limit.mjs';
 
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
+
+const num = (v, d) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
+const CHAT_RATE_LIMIT_MAX = () => num(process.env.CHAT_RATE_LIMIT_MAX, 20);
+const CHAT_RATE_LIMIT_WINDOW_MS = () => num(process.env.CHAT_RATE_LIMIT_WINDOW_MS, 60_000);
 
 const isAllowedModel = (model) =>
     typeof model === 'string'
@@ -35,25 +40,19 @@ const MAX_IMAGE_DATA_URL_CHARS = 7_000_000; // ~5MB binary as base64 data URL
 const MAX_PARTS_PER_MESSAGE = 12;
 const DEFAULT_TEMPERATURE = 0.7;
 
-// OpenRouter web search works with any model, but costs credits even with a free model.
-// Attach it only when the latest request explicitly asks for search or needs current facts.
+// OpenRouter web search costs credits even with a :free model, so it is strictly
+// opt-in via the user's explicit Web toggle (forceWebSearch: true).
 const WEB_SEARCH_PLUGIN = {
     id: 'web',
     max_results: 5
 };
 
-/** Use paid web search only when the latest user request asks for it or needs current facts. */
-export const needsWebSearch = (messages) => {
-    const latestUser = [...messages].reverse().find((message) => message?.role === 'user');
-    if (!latestUser) return false;
-    const content = latestUser.content;
-    const text = typeof content === 'string'
-        ? content
-        : Array.isArray(content)
-            ? content.filter((part) => part?.type === 'text').map((part) => part.text).join(' ')
-            : '';
-    return /\b(search (?:the )?web|web search|look (?:it|this|that) up|browse (?:the )?web|find online|latest|current|currently|today|tonight|tomorrow|yesterday|this (?:week|month|year)|recent|recently|news|weather|forecast|live score|stock price|exchange rate|price (?:right )?now|who is (?:the )?(?:current|president|prime minister|ceo))\b/i.test(text);
-};
+/**
+ * Retained for compatibility; automatic keyword-based web search is disabled
+ * so ordinary prompts mentioning "today", "latest", or "news" never spend
+ * OpenRouter credits unless the user explicitly toggles Web search on.
+ */
+export const needsWebSearch = () => false;
 
 const jsonResponse = (status, payload) =>
     new Response(JSON.stringify(payload), {
@@ -204,6 +203,18 @@ export default async (request) => {
         return jsonResponse(405, { error: 'Method not allowed' });
     }
 
+    const limit = checkRateLimit(request, {
+        bucket: 'chat',
+        max: CHAT_RATE_LIMIT_MAX(),
+        windowMs: CHAT_RATE_LIMIT_WINDOW_MS(),
+    });
+    if (!limit.ok) {
+        return rateLimitResponse(
+            limit.retryAfter,
+            'Too many messages right now. Please wait a moment and try again.',
+        );
+    }
+
     const apiKey = process.env.OPENROUTER_API_KEY;
     if (!apiKey || !apiKey.startsWith('sk-or-')) {
         console.error('OPENROUTER_API_KEY is missing or malformed in the environment');
@@ -260,7 +271,7 @@ export default async (request) => {
     }
     const modelId = resolved.modelId;
 
-    const useWebSearch = forceWebSearch || needsWebSearch(messages);
+    const useWebSearch = Boolean(forceWebSearch);
 
     let upstream;
     try {
@@ -269,7 +280,7 @@ export default async (request) => {
             headers: {
                 'Content-Type': 'application/json',
                 'Authorization': `Bearer ${apiKey}`,
-                'HTTP-Referer': request.headers.get('origin') || process.env.SITE_URL || 'https://cleverbot.netlify.app',
+                'HTTP-Referer': request.headers.get('origin') || process.env.SITE_URL || 'https://jaspreet-cleverbot.vercel.app',
                 'X-Title': 'Cleverbot'
             },
             body: JSON.stringify({
@@ -303,4 +314,3 @@ export default async (request) => {
         headers
     });
 };
-

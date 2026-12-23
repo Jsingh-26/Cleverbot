@@ -10,13 +10,16 @@ export type LocalMessage = {
   modelId?: string | null;
   streaming?: boolean;
   requestedFile?: 'html';
+  retryable?: boolean;
 };
 
 type Props = {
   message: LocalMessage;
+  onRetry?: () => void;
+  retryDisabled?: boolean;
 };
 
-export function MessageBubble({ message }: Props) {
+export function MessageBubble({ message, onRetry, retryDisabled = false }: Props) {
   const contentRef = useRef<HTMLDivElement>(null);
   const type = message.role === 'assistant' ? 'bot' : message.role;
   const showHtmlFile =
@@ -47,7 +50,23 @@ export function MessageBubble({ message }: Props) {
           {type === 'user' ? 'U' : type === 'error' ? '!' : 'C'}
         </div>
         <div className="message" ref={contentRef}>
-          {message.role !== 'assistant' ? message.content : null}
+          {message.role !== 'assistant' ? (
+            <>
+              <span>{message.content}</span>
+              {message.role === 'error' && message.retryable && onRetry && (
+                <div className="error-actions">
+                  <button
+                    type="button"
+                    className="error-retry-btn"
+                    disabled={retryDisabled}
+                    onClick={onRetry}
+                  >
+                    Try again
+                  </button>
+                </div>
+              )}
+            </>
+          ) : null}
         </div>
       </div>
       {message.role === 'assistant' && !message.streaming && (

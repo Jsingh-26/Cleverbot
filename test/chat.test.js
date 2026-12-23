@@ -1,6 +1,7 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import handler, { needsWebSearch } from '../server/chat.mjs';
+import { resetRateLimits } from '../server/lib/rate-limit.mjs';
 
 const ORIGINAL_FETCH = globalThis.fetch;
 const ORIGINAL_KEY = process.env.OPENROUTER_API_KEY;
@@ -31,6 +32,7 @@ const modelsCatalog = (models) => JSON.stringify({
 
 describe('chat serverless function', () => {
     beforeEach(() => {
+        resetRateLimits();
         process.env.OPENROUTER_API_KEY = 'sk-or-test-key';
     });
 
@@ -272,32 +274,35 @@ describe('chat serverless function', () => {
 });
 
 
-describe('conditional web search', () => {
-    it('uses search for explicit and time-sensitive requests', () => {
-        assert.equal(needsWebSearch(validMessage('Search the web for this')), true);
-        assert.equal(needsWebSearch(validMessage('What is the weather today?')), true);
-        assert.equal(needsWebSearch(validMessage('Who is the current prime minister?')), true);
-    });
-
-    it('does not spend search credits on ordinary prompts', () => {
-        assert.equal(needsWebSearch(validMessage('Explain recursion simply')), false);
-        assert.equal(needsWebSearch(validMessage('Write a poem about rain')), false);
-        assert.equal(needsWebSearch(validMessage('Refactor this function')), false);
-    });
-
-    it('omits plugins for ordinary chat and includes them for current facts', async () => {
+describe('opt-in web search and rate limiting', () => {
+    beforeEach(() => {
+        resetRateLimits();
         process.env.OPENROUTER_API_KEY = 'sk-or-test-key';
+    });
+
+    afterEach(() => {
+        globalThis.fetch = ORIGINAL_FETCH;
+        delete process.env.CHAT_RATE_LIMIT_MAX;
+        delete process.env.ACCESS_CODE;
+    });
+
+    it('never auto-enables paid web search from keywords like today, latest, or news', () => {
+        assert.equal(needsWebSearch(validMessage('Search the web for this')), false);
+        assert.equal(needsWebSearch(validMessage('What is the weather today?')), false);
+        assert.equal(needsWebSearch(validMessage('What is the latest news?')), false);
+        assert.equal(needsWebSearch(validMessage('Explain recursion simply')), false);
+    });
+
+    it('only attaches the web plugin when forceWebSearch is explicitly true', async () => {
         const bodies = [];
         globalThis.fetch = async (_url, options) => {
             bodies.push(JSON.parse(options.body));
             return new Response('data: [DONE]\n\n', { status: 200 });
         };
-        await handler(makeRequest({ model: ALLOWED_MODEL, messages: validMessage('Explain recursion') }));
+
         await handler(makeRequest({ model: ALLOWED_MODEL, messages: validMessage('What is the weather today?') }));
         assert.equal('plugins' in bodies[0], false);
-        assert.deepEqual(bodies[1].plugins, [{ id: 'web', max_results: 5 }]);
 
-        bodies.length = 0;
         const forced = await handler(new Request('https://example.test/api/chat', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -308,7 +313,36 @@ describe('conditional web search', () => {
             })
         }));
         assert.equal(forced.status, 200);
-        assert.deepEqual(bodies[0].plugins, [{ id: 'web', max_results: 5 }]);
+        assert.equal(forced.headers.get('X-Web-Search'), '1');
+        assert.deepEqual(bodies[1].plugins, [{ id: 'web', max_results: 5 }]);
+    });
 
+    it('rate-limits /api/chat per IP with 429 and Retry-After, while honoring ACCESS_CODE bypass', async () => {
+        process.env.CHAT_RATE_LIMIT_MAX = '2';
+        process.env.ACCESS_CODE = 'owner-secret-code';
+        globalThis.fetch = async () => new Response('data: [DONE]\n\n', { status: 200 });
+
+        const ipReq = (extraHeaders = {}) => new Request('https://example.test/api/chat', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'x-forwarded-for': '203.0.113.42',
+                ...extraHeaders,
+            },
+            body: JSON.stringify({ model: ALLOWED_MODEL, messages: validMessage('hi') }),
+        });
+
+        assert.equal((await handler(ipReq())).status, 200);
+        assert.equal((await handler(ipReq())).status, 200);
+
+        const blocked = await handler(ipReq());
+        assert.equal(blocked.status, 429);
+        assert.ok(Number(blocked.headers.get('Retry-After')) >= 1);
+        const body = await blocked.json();
+        assert.match(body.error, /too many/i);
+
+        // Owner ACCESS_CODE bypasses per-IP throttling
+        const ownerRes = await handler(ipReq({ 'x-access-code': 'owner-secret-code' }));
+        assert.equal(ownerRes.status, 200);
     });
 });

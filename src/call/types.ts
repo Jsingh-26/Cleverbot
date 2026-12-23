@@ -1,5 +1,13 @@
 // Shared pieces for Nora's call mode (ported from Jsingh-26/nora-news).
 
+export type CallActivity = 'listening' | 'thinking' | 'speaking';
+
+export type TranscriptChunk = {
+  speaker: 'user' | 'nora';
+  text: string;
+  finished?: boolean;
+};
+
 export type CallEvents = {
   /** Short note for the call screen; empty string clears it. */
   status: (text: string) => void;
@@ -7,6 +15,14 @@ export type CallEvents = {
   live: (limitSeconds: number | null) => void;
   /** The call is over; `text` says why when it wasn't a plain hang-up. */
   ended: (text: string) => void;
+  /** Live voice activity state for the call screen pill. */
+  activity?: (state: CallActivity) => void;
+  /** Live input/output caption chunk from Gemini Live or typed fallback. */
+  transcript?: (chunk: TranscriptChunk) => void;
+  /** True when WebGL context is lost or unavailable so UI can render a 2D fallback. */
+  faceUnavailable?: (unavailable: boolean) => void;
+  /** Fires when the microphone couldn't start so UI can reveal the typed fallback. */
+  micUnavailable?: (reason: string) => void;
 };
 
 export interface CallEngine {
@@ -14,6 +30,8 @@ export interface CallEngine {
   prepare(el: HTMLElement): Promise<void>;
   start(): Promise<void>;
   setMuted(muted: boolean): void;
+  /** Sends a typed text message to Nora during an active call. */
+  sendText?(text: string): void;
   hangUp(): void;
   dispose(): void;
 }

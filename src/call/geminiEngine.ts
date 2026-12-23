@@ -15,6 +15,63 @@ const WS_URL =
   'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
 const AVATAR = { url: '/avatars/brunette.glb', body: 'F', avatarMood: 'happy', lipsyncLang: 'en' };
 const HEADAUDIO = '/vendor/headaudio/headaudio.min.mjs';
+const CONNECT_TIMEOUT_MS = 10_000;
+
+const TEXTURE_KEYS = [
+  'map',
+  'normalMap',
+  'roughnessMap',
+  'metalnessMap',
+  'emissiveMap',
+  'aoMap',
+  'alphaMap',
+  'bumpMap',
+  'lightMap',
+  'envMap',
+] as const;
+
+function disposeMaterial(mat: any) {
+  if (!mat) return;
+  for (const key of TEXTURE_KEYS) {
+    if (mat[key] && typeof mat[key].dispose === 'function') {
+      try { mat[key].dispose(); } catch { /* ignore */ }
+    }
+  }
+  if (typeof mat.dispose === 'function') {
+    try { mat.dispose(); } catch { /* ignore */ }
+  }
+}
+
+function disposeThreeResources(head: any) {
+  if (!head) return;
+  try {
+    head.scene?.traverse?.((obj: any) => {
+      if (obj?.geometry && typeof obj.geometry.dispose === 'function') {
+        try { obj.geometry.dispose(); } catch { /* ignore */ }
+      }
+      if (Array.isArray(obj?.material)) {
+        for (const mat of obj.material) disposeMaterial(mat);
+      } else if (obj?.material) {
+        disposeMaterial(obj.material);
+      }
+    });
+  } catch { /* ignore */ }
+
+  try {
+    const renderer = head.renderer;
+    if (renderer) {
+      renderer.dispose?.();
+      const canvas: HTMLCanvasElement | undefined = renderer.domElement;
+      if (canvas?.parentElement) canvas.parentElement.removeChild(canvas);
+    }
+  } catch { /* ignore */ }
+
+  try {
+    if (head.audioCtx && head.audioCtx.state !== 'closed') {
+      void head.audioCtx.close().catch(() => {});
+    }
+  } catch { /* ignore */ }
+}
 
 // Face close-up, like a video call: head and neck fill the screen, so her
 // arms are never in shot and nothing moves in and out at the edges. Tuned at
@@ -43,12 +100,12 @@ function micProblem(e: unknown): string {
   const inApp = !!(window as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.();
   if (name === 'NotAllowedError' || name === 'SecurityError') {
     return inApp
-      ? "Nora can't hear you: turn on Microphone in Settings > Apps > Cleverbot > Permissions, then call again."
-      : "Nora can't hear you: allow the microphone (the icon beside the address bar), then call again.";
+      ? "Nora can't hear you: turn on Microphone in Settings > Apps > Cleverbot > Permissions, or type below."
+      : "Microphone blocked — allow access beside the address bar, or type to Nora below.";
   }
-  if (name === 'NotFoundError') return "Nora can't hear you: no microphone found on this device.";
-  if (name === 'NotReadableError') return "Nora can't hear you: another app is using the microphone.";
-  return `Nora can't hear you: the microphone didn't start (${name || 'unknown error'}).`;
+  if (name === 'NotFoundError') return "No microphone found — you can still type to Nora below.";
+  if (name === 'NotReadableError') return "Another app is using the microphone — you can type to Nora below.";
+  return `Microphone unavailable (${name || 'unknown error'}) — you can type to Nora below.`;
 }
 
 function toBase64(buf: ArrayBuffer): string {
@@ -76,6 +133,7 @@ function closeReason(ev: CloseEvent): string {
 export class GeminiEngine implements CallEngine {
   private head: any = null;
   private lips: any = null;
+  private canvas: HTMLCanvasElement | null = null;
   private ws: WebSocket | null = null;
   private handle: string | null = null;
   private ticket = '';
@@ -89,6 +147,17 @@ export class GeminiEngine implements CallEngine {
   private limitTimer: ReturnType<typeof setTimeout> | null = null;
   private onVisibility = () => (document.hidden ? this.head?.stop() : this.head?.start());
   private onResize = () => this.head?.setView('head', framing());
+  private onContextLost = (e: Event) => {
+    e.preventDefault();
+    try { this.head?.stop(); } catch { /* ignore */ }
+    this.events.faceUnavailable?.(true);
+    if (this.live) this.events.status('3D view paused — voice call is still active.');
+  };
+  private onContextRestored = () => {
+    try { this.head?.start(); } catch { /* ignore */ }
+    this.events.faceUnavailable?.(false);
+    this.events.status(this.liveNote);
+  };
 
   constructor(private events: CallEvents, private headers: CallHeaders) {}
 
@@ -121,12 +190,22 @@ export class GeminiEngine implements CallEngine {
       this.head.poseName = 'straight';
       this.head.setPoseFromTemplate(this.head.poseTemplates.straight, 0);
       this.head.setView('head', framing());
+
+      const canvas: HTMLCanvasElement | null = this.head?.renderer?.domElement ?? el.querySelector('canvas');
+      if (canvas) {
+        this.canvas = canvas;
+        canvas.addEventListener('webglcontextlost', this.onContextLost, false);
+        canvas.addEventListener('webglcontextrestored', this.onContextRestored, false);
+      }
+
       document.addEventListener('visibilitychange', this.onVisibility);
       window.addEventListener('resize', this.onResize);
+      this.events.faceUnavailable?.(false);
       this.events.status('');
     } catch (e) {
       console.error(e);
-      this.events.status("Nora's face didn't load; she can still talk.");
+      this.events.faceUnavailable?.(true);
+      this.events.status("3D view unavailable on this device — voice call still works.");
     }
   }
 
@@ -135,8 +214,16 @@ export class GeminiEngine implements CallEngine {
     if (!head) return;
     await head.streamStart(
       { sampleRate: 24000, lipsyncType: 'visemes', waitForAudioChunks: false },
-      null,
-      () => { if (this.ending) this.finish(''); },
+      () => {
+        if (this.live) this.events.activity?.('speaking');
+      },
+      () => {
+        if (this.ending) {
+          this.finish('');
+        } else if (this.live) {
+          this.events.activity?.('listening');
+        }
+      },
       null,
       null,
     );
@@ -198,6 +285,7 @@ export class GeminiEngine implements CallEngine {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...this.headers() },
       body: JSON.stringify({ handle: this.handle }),
+      signal: AbortSignal.timeout(CONNECT_TIMEOUT_MS),
     });
     if (!r.ok) throw await tokenError(r);
     const data = await r.json();
@@ -210,21 +298,49 @@ export class GeminiEngine implements CallEngine {
       const sock = new WebSocket(`${WS_URL}?access_token=${encodeURIComponent(token)}`);
       this.ws = sock;
       this.ready = false;
-      let opened = false;
+      let settled = false;
+
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        try { sock.close(1000); } catch { /* ignore */ }
+        if (this.ws === sock) this.ws = null;
+        reject(new Error('Nora took too long to connect. Check your connection and try again.'));
+      }, CONNECT_TIMEOUT_MS);
+
+      const clear = () => clearTimeout(timer);
+
       sock.onopen = () => sock.send(JSON.stringify({ setup: {} }));
       sock.onmessage = async (ev) => {
         const msg = JSON.parse(typeof ev.data === 'string' ? ev.data : await ev.data.text());
         if (msg.setupComplete) {
-          this.ready = opened = true;
+          if (settled) return;
+          settled = true;
+          clear();
+          this.ready = true;
           resolve();
-          if (greet) this.send({ realtimeInput: { text: `(${nowLine()} ${GREETING})` } });
+          if (greet) {
+            this.events.activity?.('thinking');
+            this.send({ realtimeInput: { text: `(${nowLine()} ${GREETING})` } });
+          }
           return;
         }
         this.onMessage(msg);
       };
+      sock.onerror = () => {
+        if (settled) return;
+        settled = true;
+        clear();
+        reject(new Error("Couldn't connect to Nora. Check your internet connection and try again."));
+      };
       sock.onclose = (ev) => {
-        if (!opened) reject(new Error(closeReason(ev)));
-        else if (sock === this.ws) this.onClosed(ev);
+        clear();
+        if (!settled) {
+          settled = true;
+          reject(new Error(closeReason(ev)));
+        } else if (sock === this.ws) {
+          this.onClosed(ev);
+        }
       };
     });
   }
@@ -233,11 +349,36 @@ export class GeminiEngine implements CallEngine {
     const head = this.head;
     const sc = msg.serverContent;
     if (sc) {
-      for (const part of sc.modelTurn?.parts ?? []) {
-        if (part.inlineData?.data && head) head.streamAudio({ audio: fromBase64(part.inlineData.data) });
+      if (sc.inputTranscription?.text || sc.inputTranscription?.finished) {
+        const text = String(sc.inputTranscription.text ?? '');
+        const finished = Boolean(sc.inputTranscription.finished);
+        if (text || finished) {
+          this.events.transcript?.({ speaker: 'user', text, finished });
+        }
+        if (finished) this.events.activity?.('thinking');
       }
-      if (sc.interrupted) head?.streamInterrupt();
-      if (sc.turnComplete) head?.streamNotifyEnd();
+      if (sc.outputTranscription?.text || sc.outputTranscription?.finished) {
+        const text = String(sc.outputTranscription.text ?? '');
+        const finished = Boolean(sc.outputTranscription.finished);
+        if (text || finished) {
+          this.events.transcript?.({ speaker: 'nora', text, finished });
+        }
+      }
+      for (const part of sc.modelTurn?.parts ?? []) {
+        if (part.inlineData?.data) {
+          this.events.activity?.('speaking');
+          if (head) head.streamAudio({ audio: fromBase64(part.inlineData.data) });
+        }
+      }
+      if (sc.interrupted) {
+        head?.streamInterrupt();
+        this.events.activity?.('listening');
+      }
+      if (sc.turnComplete) {
+        head?.streamNotifyEnd();
+        this.events.transcript?.({ speaker: 'nora', text: '', finished: true });
+        if (!head) this.events.activity?.('listening');
+      }
     }
     if (msg.toolCall) for (const call of msg.toolCall.functionCalls ?? []) void this.onToolCall(call);
     const upd = msg.sessionResumptionUpdate;
@@ -252,6 +393,7 @@ export class GeminiEngine implements CallEngine {
       setTimeout(() => this.ending && this.finish(''), 8000);
       return;
     }
+    this.events.activity?.('thinking');
     const query = typeof call.args?.query === 'string' ? call.args.query.trim() : '';
     const result =
       call.name === 'search_news' && query
@@ -317,15 +459,28 @@ export class GeminiEngine implements CallEngine {
       this.events.live(limitSeconds);
       this.liveNote = await this.startMic();
       if (!this.live) { this.stopMic(); return; }
+      if (this.liveNote) this.events.micUnavailable?.(this.liveNote);
       this.events.status(this.liveNote);
     } catch (e) {
-      this.finish((e as Error).message || "Couldn't start the call.");
+      const msg =
+        (e as Error)?.name === 'TimeoutError'
+          ? 'Nora took too long to connect. Check your connection and try again.'
+          : (e as Error)?.message || "Couldn't start the call.";
+      this.finish(msg);
     }
   }
 
   setMuted(muted: boolean) {
     this.muted = muted;
     this.mic?.stream.getAudioTracks().forEach((t) => { t.enabled = !muted; });
+  }
+
+  sendText(text: string) {
+    const clean = text.trim();
+    if (!clean || !this.live || !this.ready) return;
+    this.events.transcript?.({ speaker: 'user', text: clean, finished: true });
+    this.events.activity?.('thinking');
+    this.send({ realtimeInput: { text: clean } });
   }
 
   hangUp() {
@@ -336,7 +491,15 @@ export class GeminiEngine implements CallEngine {
     this.finish('');
     document.removeEventListener('visibilitychange', this.onVisibility);
     window.removeEventListener('resize', this.onResize);
-    try { this.head?.stop(); } catch { /* not started */ }
+    if (this.canvas) {
+      this.canvas.removeEventListener('webglcontextlost', this.onContextLost, false);
+      this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored, false);
+      this.canvas = null;
+    }
+    try { this.lips?.stop?.(); } catch { /* ignore */ }
+    try { this.lips?.disconnect?.(); } catch { /* ignore */ }
+    try { this.head?.stop?.(); } catch { /* not started */ }
+    disposeThreeResources(this.head);
     this.head = null;
     this.lips = null;
   }

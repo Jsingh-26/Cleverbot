@@ -5,6 +5,7 @@
 // safety review Nuance runs on a new prompt/tool combination happens once.
 import { SYSTEM_PROMPT, INSTRUCTIONS, SEARCH_NEWS } from "./persona.mjs";
 import { admitCall, issueTicket, json } from "./guard.mjs";
+import { checkRateLimit, rateLimitResponse } from "../lib/rate-limit.mjs";
 
 const NUANCE_API = process.env.NUANCE_API_URL ?? "https://api.nuancelabs.ai";
 const FALLBACK_PERSONA = "sonia";
@@ -37,6 +38,8 @@ async function mint(personaId, endUserId) {
 
 export default async function handler(request) {
   if (request.method !== "POST") return json(405, { error: "POST only" });
+  const limit = checkRateLimit(request, { bucket: "call-token", max: 6, windowMs: 60_000 });
+  if (!limit.ok) return rateLimitResponse(limit.retryAfter, "Too many call attempts. Please wait a moment and try again.");
   if (!process.env.NUANCE_API_KEY) return json(503, { error: "Nuance is not set up." });
 
   let body = {};
