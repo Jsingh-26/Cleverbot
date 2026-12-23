@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Capacitor } from '@capacitor/core';
 import { BACK_LAYER, useAndroidBackClose } from '../hooks/useAndroidBackClose';
 import { useConvexAuth, useMutation, useQuery } from 'convex/react';
 import { api } from '../../convex/_generated/api';
@@ -32,7 +32,8 @@ import {
 import { useKnowledgeBase } from '../hooks/useKnowledgeBase';
 import { ChatInput } from './ChatInput';
 import { MessageBubble, ThinkingIndicator, type LocalMessage } from './MessageBubble';
-import { ThemeToggle } from './ThemeToggle';
+import { InfoMenu, type InfoMenuItem } from './InfoMenu';
+import { useUpdateCheck } from '../hooks/useUpdateCheck';
 import { useTheme } from '../hooks/useTheme';
 import { requestsHtmlFile } from '../lib/fileIntent';
 
@@ -48,11 +49,6 @@ type RetryContext = {
   workingThreadId: Id<'threads'> | null;
   userMsgId: string;
 };
-
-type CleverbotUpdatesPlugin = {
-  checkForUpdates: () => Promise<{ updateAvailable: boolean; state?: 'up-to-date' | 'allow-installs' | 'installing' }>;
-};
-const CleverbotUpdates = registerPlugin<CleverbotUpdatesPlugin>('CleverbotUpdates');
 
 type Props = {
   activeThreadId: Id<'threads'> | null;
@@ -95,7 +91,6 @@ export function ChatPane({
   const [localMessages, setLocalMessages] = useState<LocalMessage[]>([]);
   const [isProcessing, setIsProcessing] = useState(false);
   const [thinking, setThinking] = useState(false);
-  const [updateStatus, setUpdateStatus] = useState<string | null>(null);
   const displayRef = useRef<HTMLDivElement>(null);
   const persistedAssistantIds = useRef(new Set<string>());
   const citationsByContent = useRef(new Map<string, KnowledgeCitation[]>());
@@ -479,35 +474,31 @@ export function ChatPane({
     }
   }, [isProcessing, runModelFallback]);
 
-  const checkForUpdates = useCallback(async () => {
-    setUpdateStatus('Checking…');
-    try {
-      const { updateAvailable, state } = await CleverbotUpdates.checkForUpdates();
-      setUpdateStatus(
-        state === 'allow-installs'
-          ? 'Allow installs from Cleverbot, then check again'
-          : updateAvailable
-            ? 'Installing update…'
-            : 'Up to date',
-      );
-    } catch (error) {
-      const message = error instanceof Error ? error.message : '';
-      if (/tester/i.test(message)) {
-        window.open('https://github.com/Jsingh-26/Cleverbot/releases/latest', '_blank');
-        setUpdateStatus('Get the new app from GitHub');
-      } else {
-        setUpdateStatus(message || 'Update check failed');
-      }
-    } finally {
-      window.setTimeout(() => setUpdateStatus(null), 3500);
-    }
-  }, []);
+  const { updateStatus, checkForUpdates } = useUpdateCheck();
 
   const stopGenerating = useCallback(() => {
     activeRequest.current?.abort();
     setThinking(false);
     setIsProcessing(false);
   }, []);
+
+  const infoItems: InfoMenuItem[] = [
+    {
+      key: 'kb',
+      label: 'Knowledge Base',
+      detail: kbDocs.length > 0 ? `${kbDocs.length} doc${kbDocs.length === 1 ? '' : 's'}` : undefined,
+      onSelect: onOpenKnowledgeBase,
+    },
+    {
+      key: 'theme',
+      label: 'Switch Theme',
+      detail: resolved === 'dark' ? 'Dark' : 'Light',
+      onSelect: toggleTheme,
+    },
+    ...(Capacitor.isNativePlatform()
+      ? [{ key: 'update', label: 'Check for Updates', detail: updateStatus ?? undefined, keepOpen: true, onSelect: () => void checkForUpdates() }]
+      : []),
+  ];
 
   return (
     <div className={`chat-pane${isHome ? ' chat-pane--home' : ''}`}>
@@ -550,12 +541,7 @@ export function ChatPane({
           )}
         </div>
         <div className="header-actions">
-          {Capacitor.isNativePlatform() && (
-            <button type="button" className="header-update-btn" onClick={() => void checkForUpdates()}>
-              {updateStatus ?? 'Update'}
-            </button>
-          )}
-          <ThemeToggle resolved={resolved} onToggle={toggleTheme} />
+          <InfoMenu items={infoItems} />
         </div>
       </header>
 

@@ -6,6 +6,9 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { CallActivity, CallEngine, CallHeaders, TranscriptChunk } from './types';
 import { BACK_LAYER, useAndroidBackClose } from '../hooks/useAndroidBackClose';
+import { Capacitor } from '@capacitor/core';
+import { InfoMenu, type InfoMenuItem } from '../components/InfoMenu';
+import { useUpdateCheck } from '../hooks/useUpdateCheck';
 
 type Props = {
   engineName: 'gemini' | 'nuance';
@@ -74,7 +77,8 @@ export function CallScreen({
   const [faceUnavailable, setFaceUnavailable] = useState(false);
   const [status, setStatus] = useState('');
   const [canRetry, setCanRetry] = useState(false);
-  const [creditOpen, setCreditOpen] = useState(false);
+  const [disclaimerOpen, setDisclaimerOpen] = useState(false);
+  const { updateStatus, checkForUpdates } = useUpdateCheck();
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const autoStarted = useRef(false);
 
@@ -318,6 +322,57 @@ export function CallScreen({
           ? 'warn'
           : 'normal';
 
+  const disclaimerNote = (
+    <>
+      <p>
+        Nora is an AI demo assistant. Her answers can be inaccurate or incomplete, so please
+        double-check anything important.
+      </p>
+      <p className="info-menu-credit">
+        Avatar “Brunette” by Ready Player Me (CC BY-NC 4.0).{' '}
+        <a href="https://github.com/met4citizen/TalkingHead" target="_blank" rel="noreferrer">TalkingHead</a> and{' '}
+        <a href="https://github.com/met4citizen/HeadAudio" target="_blank" rel="noreferrer">HeadAudio</a> (MIT).
+      </p>
+    </>
+  );
+
+  const infoItems: InfoMenuItem[] = [
+    {
+      key: 'disclaimer',
+      label: 'Disclaimer',
+      keepOpen: true,
+      pressed: disclaimerOpen,
+      onSelect: () => setDisclaimerOpen((v) => !v),
+    },
+    {
+      key: 'kb',
+      label: 'Knowledge Base',
+      detail: kbDocCount > 0 ? String(kbDocCount) : undefined,
+      onSelect: onOpenKnowledgeBase,
+    },
+    ...(state === 'live'
+      ? [
+          {
+            key: 'cc',
+            label: 'Live captions',
+            detail: captionsOpen ? 'On' : 'Off',
+            pressed: captionsOpen,
+            onSelect: () => setCaptionsOpen((v) => !v),
+          },
+          {
+            key: 'ptt',
+            label: 'Push-to-talk',
+            detail: pttEnabled ? 'On' : 'Off',
+            pressed: pttEnabled,
+            onSelect: togglePtt,
+          },
+        ]
+      : []),
+    ...(Capacitor.isNativePlatform()
+      ? [{ key: 'update', label: 'Check for Updates', detail: updateStatus ?? undefined, keepOpen: true, onSelect: () => void checkForUpdates() }]
+      : []),
+  ];
+
   return (
     <div
       className="call-screen"
@@ -345,56 +400,8 @@ export function CallScreen({
       )}
 
       <div className="call-top-actions">
-        <button
-          type="button"
-          className={`call-pill-btn${kbDocCount > 0 ? ' call-pill-btn--accent' : ''}`}
-          aria-label="Knowledge Base"
-          title="Upload PDF, DOCX, TXT, MD, or CSV Knowledge Base"
-          onClick={onOpenKnowledgeBase}
-        >
-          {kbDocCount > 0 ? `KB (${kbDocCount})` : 'KB'}
-        </button>
-        {state === 'live' && (
-          <>
-            <button
-              type="button"
-              className="call-pill-btn"
-              aria-label={captionsOpen ? 'Hide live captions' : 'Show live captions'}
-              aria-pressed={captionsOpen}
-              onClick={() => setCaptionsOpen((v) => !v)}
-            >
-              CC
-            </button>
-            <button
-              type="button"
-              className="call-pill-btn"
-              aria-label={pttEnabled ? 'Turn off push-to-talk' : 'Turn on push-to-talk'}
-              aria-pressed={pttEnabled}
-              title="Push-to-talk (hold button or Spacebar)"
-              onClick={togglePtt}
-            >
-              PTT
-            </button>
-          </>
-        )}
-        <button
-          type="button"
-          className="call-info"
-          aria-label="Credits"
-          aria-expanded={creditOpen}
-          onClick={() => setCreditOpen((v) => !v)}
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></svg>
-        </button>
+        <InfoMenu variant="call" items={infoItems} note={disclaimerOpen ? disclaimerNote : undefined} />
       </div>
-
-      {creditOpen && (
-        <p className="call-credit" role="note">
-          Avatar “Brunette” by Ready Player Me (CC BY-NC 4.0).{' '}
-          <a href="https://github.com/met4citizen/TalkingHead" target="_blank" rel="noreferrer">TalkingHead</a> and{' '}
-          <a href="https://github.com/met4citizen/HeadAudio" target="_blank" rel="noreferrer">HeadAudio</a> (MIT).
-        </p>
-      )}
 
       {state === 'live' && captionsOpen && (
         <div className="call-captions" role="log" aria-live="polite" aria-label="Live captions">

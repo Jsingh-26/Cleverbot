@@ -2731,3 +2731,51 @@ summary {
   -webkit-user-select: none;
   user-select: none;
 }
+
+/* ============================================================================
+   Top-right "i" menu (chat + Nora call screen)
+   =========================================================================== */
+.info-menu { position: relative; display: inline-flex; }
+.info-menu-btn {
+  width: 36px; height: 36px; border-radius: 50%; border: 1px solid transparent;
+  background: transparent; color: var(--text-color); opacity: 0.78;
+  display: grid; place-items: center; cursor: pointer; padding: 0;
+  transition: opacity 0.15s, background 0.15s;
+}
+.info-menu-btn:hover, .info-menu-btn[aria-expanded="true"] { opacity: 1; background: var(--hover-color); }
+.info-menu-btn svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; }
+.info-menu--call .info-menu-btn { width: 40px; height: 40px; background: rgba(255,255,255,0.10); color: rgba(255,255,255,0.85); opacity: 1; }
+.info-menu--call .info-menu-btn:hover, .info-menu--call .info-menu-btn[aria-expanded="true"] { background: rgba(255,255,255,0.18); }
+.info-menu--call .info-menu-btn svg { width: 20px; height: 20px; stroke-width: 2; }
+.info-menu-pop {
+  position: absolute; top: calc(100% + 8px); right: 0; z-index: 1300;
+  min-width: 12.5rem; max-width: min(18rem, calc(100vw - 24px));
+  padding: 6px; border-radius: 14px;
+  border: 1px solid var(--border-color);
+  background: var(--surface-raised, var(--bg-color));
+  color: var(--text-color);
+  box-shadow: 0 16px 40px var(--shadow-color);
+  display: flex; flex-direction: column; gap: 2px;
+}
+.info-menu--call .info-menu-pop {
+  background: rgba(17, 24, 39, 0.96); color: #f3f4f6; border-color: rgba(255,255,255,0.12);
+  box-shadow: 0 16px 40px rgba(0,0,0,0.45);
+}
+.info-menu-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  width: 100%; padding: 9px 11px; border: 0; border-radius: 9px;
+  background: transparent; color: inherit; font: inherit; font-size: 0.88rem;
+  text-align: left; cursor: pointer; white-space: nowrap;
+}
+.info-menu-item:hover, .info-menu-item:focus-visible { background: var(--hover-color); outline: none; }
+.info-menu--call .info-menu-item:hover, .info-menu--call .info-menu-item:focus-visible { background: rgba(255,255,255,0.08); }
+.info-menu-item[aria-pressed="true"] { font-weight: 600; }
+.info-menu-detail { font-size: 0.76rem; opacity: 0.65; white-space: normal; text-align: right; }
+.info-menu-note {
+  margin-top: 4px; padding: 9px 11px 6px; border-top: 1px solid var(--border-color);
+  font-size: 0.78rem; line-height: 1.45; opacity: 0.85; white-space: normal;
+}
+.info-menu--call .info-menu-note { border-top-color: rgba(255,255,255,0.12); }
+.info-menu-note p { margin: 0 0 6px; }
+.info-menu-credit { opacity: 0.75; }
+.info-menu-note a { color: inherit; }
