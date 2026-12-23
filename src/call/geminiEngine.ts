@@ -17,6 +17,9 @@ const WS_URL =
 const AVATAR = { url: '/avatars/brunette.glb', body: 'F', avatarMood: 'happy', lipsyncLang: 'en' };
 const HEADAUDIO = '/vendor/headaudio/headaudio.min.mjs';
 const CONNECT_TIMEOUT_MS = 10_000;
+// Android app: minimum time between opening the mic (route switch) and asking
+// Nora to greet, so her first words reach an already-settled speaker route.
+const ANDROID_ROUTE_SETTLE_MS = 2500;
 
 const TEXTURE_KEYS = [
   'map',
@@ -115,10 +118,16 @@ function inferProfessionalMood(text: string): 'happy' | 'neutral' | null {
   return null;
 }
 
+function isNativeApp(): boolean {
+  return !!(window as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.();
+}
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
 // Says what stopped the mic, in words a caller can act on.
 function micProblem(e: unknown): string {
   const name = (e as { name?: string })?.name ?? '';
-  const inApp = !!(window as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.();
+  const inApp = isNativeApp();
   if (name === 'NotAllowedError' || name === 'SecurityError') {
     return inApp
       ? "Nora can't hear you: turn on Microphone in Settings > Apps > Cleverbot > Permissions, or type below."
@@ -350,6 +359,45 @@ export class GeminiEngine implements CallEngine {
     } catch (e) {
       console.warn('lip-sync unavailable:', e);
     }
+  }
+
+  /**
+   * Android app only. Opening the mic puts Android's audio into communication
+   * (VoIP) routing, and for the next couple of seconds the speaker output can be
+   * silent or ducked while the route settles. The mic used to open right after
+   * Nora's greeting was requested, so her first 2-3 seconds played into that
+   * gap (her lips still moved, because lip-sync reads the audio graph, not the
+   * speaker). So in the app the mic opens first, then we wait until the playback
+   * clock is running and the route has had time to settle, and only then ask
+   * Nora to greet. Resolves early if the call ends meanwhile.
+   */
+  private async prepareAndroidAudioRoute(): Promise<void> {
+    this.liveNote = await this.startMic();
+    // Count from when the mic is actually open: a first-time permission prompt
+    // can hold getUserMedia for seconds before Android switches the route.
+    const openedAt = Date.now();
+    const ctx: AudioContext | undefined = this.head?.audioCtx;
+    if (ctx) {
+      try {
+        if (ctx.state !== 'running') await Promise.race([ctx.resume(), sleep(1000)]);
+        // A silent blip makes sure the output stream is actually pulled.
+        const blip = ctx.createBufferSource();
+        blip.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+        blip.connect(ctx.destination);
+        blip.start();
+      } catch { /* ignore */ }
+      // Wait for the audio clock to advance (output is live), up to 1.5 s.
+      const t0 = ctx.currentTime;
+      const waitStart = Date.now();
+      while (this.live && (ctx.state !== 'running' || ctx.currentTime <= t0) && Date.now() - waitStart < 1500) {
+        await sleep(50);
+      }
+    }
+    // Let the communication route finish switching before Nora speaks.
+    // No mic means no route switch, so there's nothing to wait for.
+    const settleLeft = this.mic ? ANDROID_ROUTE_SETTLE_MS - (Date.now() - openedAt) : 0;
+    const until = Date.now() + Math.max(0, settleLeft);
+    while (this.live && Date.now() < until) await sleep(50);
   }
 
   /** '' when the mic is on, otherwise a note saying what to do. */
@@ -619,13 +667,21 @@ export class GeminiEngine implements CallEngine {
     this.events.status('');
     try {
       await this.startVoice(); // first, while the click still counts as a user gesture
+      const inApp = isNativeApp();
+      // In the app, open the mic before connecting so the greeting is requested
+      // only after the token fetch and the Android route settle are both done.
+      const earlyMic = inApp ? this.prepareAndroidAudioRoute() : null;
       const { token, limitSeconds } = await this.mintToken();
+      if (earlyMic) {
+        await earlyMic;
+        if (!this.live) { this.stopMic(); return; }
+      }
       await this.openSocket(token, true);
       if (limitSeconds) {
         this.limitTimer = setTimeout(() => this.finish('That was the end of the demo call.'), limitSeconds * 1000);
       }
       this.events.live(limitSeconds);
-      this.liveNote = await this.startMic();
+      if (!inApp) this.liveNote = await this.startMic();
       if (!this.live) { this.stopMic(); return; }
       if (this.liveNote) this.events.micUnavailable?.(this.liveNote);
       this.events.status(this.liveNote);
