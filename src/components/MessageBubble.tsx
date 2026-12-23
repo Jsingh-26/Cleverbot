@@ -41,6 +41,22 @@ export function MessageBubble({ message, onRetry, retryDisabled = false }: Props
       el.innerHTML = html;
       if (!message.streaming) {
         highlightCodeBlocks(el);
+        el.querySelectorAll('pre').forEach((pre) => {
+          if (pre.querySelector('.code-copy-btn')) return;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'code-copy-btn';
+          btn.textContent = 'Copy';
+          btn.setAttribute('aria-label', 'Copy code');
+          btn.addEventListener('click', () => {
+            const code = pre.querySelector('code')?.textContent ?? pre.textContent ?? '';
+            void navigator.clipboard?.writeText(code).then(() => {
+              btn.textContent = 'Copied';
+              window.setTimeout(() => { btn.textContent = 'Copy'; }, 1600);
+            });
+          });
+          pre.appendChild(btn);
+        });
       }
     }
   }, [message.content, message.role, message.streaming]);

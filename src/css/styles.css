@@ -1859,3 +1859,298 @@ body {
     bottom: calc(max(20px, env(safe-area-inset-bottom)) + 122px);
   }
 }
+
+/* ============================================================================
+   Modern Chat UI & Call Captions / Controls Polish
+   ============================================================================ */
+
+:root {
+  --primary-color: #2563eb;
+  --text-color: #0f172a;
+  --bg-color: #f8fafc;
+  --message-bot-bg: #ffffff;
+  --input-bg: #ffffff;
+  --border-color: rgba(15, 23, 42, 0.1);
+  --hover-color: rgba(15, 23, 42, 0.05);
+  --shadow-color: rgba(15, 23, 42, 0.08);
+  --theme-toggle-bg: #ffffff;
+}
+
+[data-theme="dark"] {
+  --primary-color: #3b82f6;
+  --text-color: #e5e7eb;
+  --bg-color: #0b0f17;
+  --message-bot-bg: #131a27;
+  --input-bg: #131a27;
+  --border-color: rgba(255, 255, 255, 0.08);
+  --hover-color: rgba(255, 255, 255, 0.06);
+  --shadow-color: rgba(0, 0, 0, 0.45);
+  --theme-toggle-bg: #161e2e;
+}
+
+/* Frosted header & clean elevation */
+.header {
+  background-color: color-mix(in srgb, var(--bg-color) 84%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--border-color);
+  padding: 0.75rem 1.25rem;
+}
+
+.chat-pane {
+  height: 100vh;
+  height: 100dvh;
+}
+
+/* Sidebar polish */
+.sidebar {
+  background-color: var(--message-bot-bg);
+  border-right: 1px solid var(--border-color);
+}
+
+/* Hero empty state with CTAs & interactive starter chips */
+.empty-state {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 2.5rem 1rem 1.5rem;
+  text-align: center;
+}
+.empty-mark {
+  width: 54px;
+  height: 54px;
+  border-radius: 16px;
+  margin: 0 auto 1.1rem;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, #2563eb, #4f46e5);
+  color: #fff;
+  font-size: 1.4rem;
+  font-weight: 700;
+  box-shadow: 0 12px 30px rgba(37, 99, 235, 0.28);
+}
+.empty-state h1 {
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin-bottom: 0.55rem;
+}
+.empty-subtitle {
+  max-width: 32rem;
+  margin: 0 auto 1.35rem;
+  font-size: 0.95rem;
+  line-height: 1.55;
+  opacity: 0.78;
+}
+.empty-cta-row {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  margin-bottom: 1.65rem;
+}
+.empty-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0.62rem 1.2rem;
+  border-radius: 999px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.12s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+.empty-cta:active { transform: scale(0.98); }
+.empty-cta--primary {
+  border: 0;
+  background: linear-gradient(135deg, #16a34a, #15803d);
+  color: #fff;
+  box-shadow: 0 8px 22px rgba(22, 163, 74, 0.28);
+}
+.empty-cta--primary:hover { filter: brightness(1.06); }
+.empty-cta--secondary {
+  border: 1px solid var(--border-color);
+  background: var(--message-bot-bg);
+  color: var(--text-color);
+}
+.empty-cta--secondary:hover {
+  border-color: var(--primary-color);
+  background: var(--hover-color);
+}
+
+.starter-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+  text-align: left;
+}
+@media (max-width: 600px) {
+  .starter-grid { grid-template-columns: 1fr; }
+}
+.starter-chip {
+  padding: 0.8rem 0.95rem;
+  border-radius: 0.85rem;
+  border: 1px solid var(--border-color);
+  background: var(--message-bot-bg);
+  color: var(--text-color);
+  font-family: inherit;
+  font-size: 0.86rem;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.12s ease, background-color 0.15s ease;
+}
+.starter-chip:hover {
+  border-color: var(--primary-color);
+  background: var(--hover-color);
+  transform: translateY(-1px);
+}
+
+/* Modern message bubbles & markdown typography */
+@keyframes msg-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.message-wrapper {
+  animation: msg-in 0.18s ease-out;
+}
+.message-wrapper.user .message {
+  background: linear-gradient(135deg, #2563eb, #3b82f6);
+  color: #ffffff;
+  border-radius: 1.15rem 1.15rem 0.3rem 1.15rem;
+  padding: 0.78rem 1.05rem;
+  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.22);
+}
+.message-wrapper.bot .message {
+  background: var(--message-bot-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 1.15rem 1.15rem 1.15rem 0.3rem;
+  padding: 0.9rem 1.15rem;
+  line-height: 1.65;
+  box-shadow: 0 2px 10px var(--shadow-color);
+}
+.message-wrapper.bot .message pre {
+  position: relative;
+  border-radius: 0.75rem;
+  border: 1px solid var(--border-color);
+  padding: 1rem 1rem 0.9rem;
+  margin: 0.75rem 0;
+  overflow-x: auto;
+  font-family: 'Fira Code', ui-monospace, SFMono-Regular, monospace;
+  font-size: 0.85rem;
+}
+[data-theme="dark"] .message-wrapper.bot .message pre {
+  background: #0d1320;
+}
+.code-copy-btn {
+  position: absolute;
+  top: 0.45rem;
+  right: 0.5rem;
+  border: 1px solid var(--border-color);
+  background: var(--theme-toggle-bg);
+  color: var(--text-color);
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.22rem 0.55rem;
+  border-radius: 0.4rem;
+  cursor: pointer;
+  opacity: 0.82;
+  transition: opacity 0.15s, border-color 0.15s;
+}
+.code-copy-btn:hover { opacity: 1; border-color: var(--primary-color); }
+
+/* Floating pill composer card */
+.input-container,
+#input-container {
+  background: linear-gradient(to top, var(--bg-color) 75%, transparent);
+  padding-bottom: max(14px, env(safe-area-inset-bottom));
+}
+#chat-form,
+.input-form {
+  border-radius: 1.25rem;
+  border: 1px solid var(--border-color);
+  background: var(--input-bg);
+  box-shadow: 0 10px 30px var(--shadow-color);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+#chat-form:focus-within,
+.input-form:focus-within {
+  border-color: var(--primary-color);
+  box-shadow: 0 10px 30px var(--shadow-color), 0 0 0 3px rgba(59, 130, 246, 0.18);
+}
+
+/* ============================================================================
+   Nora Call Screen — Fixed Captions Placement, Dark Scrollbar & Controls
+   ============================================================================ */
+
+/* Controls always sit cleanly above the bottom edge, never clipped */
+.call-controls {
+  bottom: calc(20px + env(safe-area-inset-bottom));
+  padding: 0 16px 4px;
+}
+
+/* Mobile (< 768px): compact bottom captions just above the call buttons */
+.call-captions {
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  bottom: calc(98px + env(safe-area-inset-bottom));
+  width: min(92vw, 30rem);
+  max-height: 22vh;
+  max-height: 22dvh;
+  padding: 0.65rem 0.9rem;
+  border-radius: 0.95rem;
+  background: rgba(11, 15, 23, 0.76);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 14%, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 14%, #000 100%);
+}
+.call-captions::-webkit-scrollbar {
+  width: 6px;
+}
+.call-captions::-webkit-scrollbar-track {
+  background: transparent;
+}
+.call-captions::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+}
+.call-captions::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.36);
+}
+
+.call-screen[data-typebar="open"] .call-captions {
+  bottom: calc(156px + env(safe-area-inset-bottom));
+  max-height: 18vh;
+  max-height: 18dvh;
+}
+
+/* Desktop (>= 768px): sleek right-side glass panel, 100% off Nora's face */
+@media (min-width: 768px) {
+  .call-captions,
+  .call-screen[data-typebar="open"] .call-captions {
+    left: auto;
+    right: 20px;
+    transform: none;
+    bottom: 96px;
+    width: min(360px, 32vw);
+    max-height: 45vh;
+    max-height: 45dvh;
+    padding: 0.8rem 1rem;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+
+.call-status-wrap {
+  bottom: calc(104px + env(safe-area-inset-bottom));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .message-wrapper { animation: none; }
+}

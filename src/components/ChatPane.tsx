@@ -523,10 +523,38 @@ export function ChatPane({
           {displayMessages.length === 0 && !thinking && (
             <section className="empty-state" aria-label="Start a conversation">
               <div className="empty-mark" aria-hidden="true">C</div>
-              <h1>How can I help?</h1>
-              <p>Ask a question, upload your Knowledge Base, speak with Nora, or turn on Web for current information.</p>
-              <div className="starter-grid" aria-hidden="true">
-                <span>Upload a Knowledge Base</span><span>Ask with citations</span><span>Talk to Nora</span><span>Search the web</span>
+              <h1>Meet Cleverbot &amp; Nora</h1>
+              <p className="empty-subtitle">
+                Upload your company documents for cited answers, chat with live web search, or start a real-time 3D voice call with Nora.
+              </p>
+              <div className="empty-cta-row">
+                {onCall && (
+                  <button type="button" className="empty-cta empty-cta--primary" onClick={onCall}>
+                    Talk to Nora
+                  </button>
+                )}
+                <button type="button" className="empty-cta empty-cta--secondary" onClick={onOpenKnowledgeBase}>
+                  {kbDocs.length > 0 ? `Knowledge Base (${kbDocs.length})` : 'Upload Knowledge Base'}
+                </button>
+              </div>
+              <div className="starter-grid" role="group" aria-label="Suggested prompts">
+                {[
+                  kbDocs.length > 0
+                    ? 'Summarize the key points from my uploaded Knowledge Base'
+                    : 'How can an AI assistant with a custom Knowledge Base help my business?',
+                  'Draft a concise, professional follow-up email after a client demo',
+                  'Outline a 30-day onboarding checklist for a new SaaS customer',
+                  'Write a clean Python function to parse and validate a CSV file',
+                ].map((prompt) => (
+                  <button
+                    key={prompt}
+                    type="button"
+                    className="starter-chip"
+                    onClick={() => void sendMessage(prompt, [], false)}
+                  >
+                    {prompt}
+                  </button>
+                ))}
               </div>
             </section>
           )}

@@ -14,7 +14,7 @@ import { getKnowledgeState, hydrateKnowledgeBase, searchKnowledgeChunks } from '
 
 const WS_URL =
   'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
-const AVATAR = { url: '/avatars/nora.glb', body: 'F', avatarMood: 'happy', lipsyncLang: 'en' };
+const AVATAR = { url: '/avatars/brunette.glb', body: 'F', avatarMood: 'happy', lipsyncLang: 'en' };
 const HEADAUDIO = '/vendor/headaudio/headaudio.min.mjs';
 const CONNECT_TIMEOUT_MS = 10_000;
 
@@ -198,31 +198,26 @@ export class GeminiEngine implements CallEngine {
       ]);
       const renderer = head.renderer;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.05;
+      renderer.toneMappingExposure = 0.92;
       if ('outputColorSpace' in renderer && THREE.SRGBColorSpace) {
         renderer.outputColorSpace = THREE.SRGBColorSpace;
       }
 
-      // Procedural studio IBL environment for lifelike skin & eye reflections
+      // Subtle procedural studio IBL for natural eye catchlights without washing out skin
       this.pmrem = new THREE.PMREMGenerator(renderer);
       const roomEnv = new RoomEnvironment();
       this.envRT = this.pmrem.fromScene(roomEnv, 0.04);
       head.scene.environment = this.envRT.texture;
-      if ('environmentIntensity' in head.scene) head.scene.environmentIntensity = 0.65;
+      if ('environmentIntensity' in head.scene) head.scene.environmentIntensity = 0.28;
       roomEnv.dispose();
 
-      // Balanced 3-point studio lighting: soft key + warm fill + subtle cool rim
-      const keyLight = new THREE.DirectionalLight(0xfff6eb, 1.35);
-      keyLight.position.set(1.4, 2.2, 2.4);
+      // Gentle cool rim light behind Nora to separate hair/shoulders from the backdrop
+      // (TalkingHead's own ambient + directional lights handle front key/fill cleanly)
+      const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.55);
+      rimLight.position.set(-1.2, 2.2, -2.0);
 
-      const fillLight = new THREE.DirectionalLight(0xdbeafe, 0.55);
-      fillLight.position.set(-1.8, 1.5, 1.8);
-
-      const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.75);
-      rimLight.position.set(-1.2, 2.3, -2.0);
-
-      head.scene.add(keyLight, fillLight, rimLight);
-      this.studioLights = [keyLight, fillLight, rimLight];
+      head.scene.add(rimLight);
+      this.studioLights = [rimLight];
     } catch (e) {
       console.warn('Studio lighting upgrade skipped:', e);
     }
@@ -247,7 +242,10 @@ export class GeminiEngine implements CallEngine {
         cameraRotateEnable: false,
         cameraZoomEnable: false,
         cameraPanEnable: false,
-        lightAmbientIntensity: 0.65,
+        lightAmbientColor: 0xf8fafc,
+        lightAmbientIntensity: 1.25,
+        lightDirectColor: 0xfff5e8,
+        lightDirectIntensity: 1.8,
       });
       calmPoses(this.head);
       await this.upgradeStudioLighting();
