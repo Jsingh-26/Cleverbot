@@ -4,7 +4,7 @@
 //   - Uncapped: the owner's ACCESS_CODE in `x-access-code`, or a signed-in
 //     Cleverbot user whose email is in NORA_UNCAPPED_EMAILS. Anonymous and
 //     ordinary password accounts are guests: anyone can create those.
-//   - Guests: GUEST_CALL_SECONDS per call (default 180), no resuming,
+//   - Guests: GUEST_CALL_SECONDS per call (default 300), no resuming,
 //     GUEST_CALLS_PER_DAY across all guests (default 20) and
 //     GUEST_CALLS_PER_IP (default 3) per day. Counted in Vercel Blob, one small
 //     blob per call under calls/<UTC date>/, so concurrent calls never race
@@ -15,7 +15,7 @@ import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto
 import { list, put } from '@vercel/blob';
 
 const num = (v, d) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
-export const GUEST_CALL_SECONDS = () => num(process.env.GUEST_CALL_SECONDS, 180);
+export const GUEST_CALL_SECONDS = () => num(process.env.GUEST_CALL_SECONDS, 300);
 const PER_DAY = () => num(process.env.GUEST_CALLS_PER_DAY, 20);
 const PER_IP = () => num(process.env.GUEST_CALLS_PER_IP, 3);
 const TICKET_TTL_MS = 35 * 60e3;

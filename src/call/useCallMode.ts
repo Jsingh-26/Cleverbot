@@ -5,7 +5,7 @@ import { useAuthToken } from '@convex-dev/auth/react';
 import type { CallHeaders } from './types';
 
 const CODE_KEY = 'cleverbot.callCode';
-const DEFAULT_GUEST_SECONDS = 180;
+const DEFAULT_GUEST_SECONDS = 300;
 
 // The owner opens the site once with #code=<ACCESS_CODE> to make their calls
 // uncapped on this browser. The hash never reaches the server or its logs.

@@ -72,8 +72,10 @@ export function nowLine(): string {
   return `For the person it is ${dayFmt.format(now)}, ${timeFmt.format(now)} (${zone}).`;
 }
 
+// Opening line. The caller hasn't spoken yet, so Nora must not react as if they
+// had (e.g. "it's so good to hear your voice").
 export const GREETING =
-  "Say hello as Nora in one short, warm sentence and ask what they'd like to talk about today. Don't mention news or searching.";
+  "The call has just started and the person has not said anything yet. Greet them by saying exactly: \"Hi, I'm Nora. Ask me anything, or upload a document and we can walk through it together.\" Say only that, in a warm, natural voice. Don't thank them, don't react as if they already spoke, and never say it's good to hear their voice.";
 
 /** Turns a failed token request into a sentence for the call screen. */
 export async function tokenError(r: Response): Promise<Error> {

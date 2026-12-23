@@ -109,7 +109,7 @@ test('config reports uncapped true only when owner ACCESS_CODE header matches', 
   try {
     const guest = await (await config(new Request('https://x.test/api/call/config'))).json();
     assert.equal(guest.uncapped, false);
-    assert.equal(guest.guestSeconds, 180);
+    assert.equal(guest.guestSeconds, 300);
 
     const owner = await (await config(new Request('https://x.test/api/call/config', {
       headers: { 'x-access-code': 'demo-owner-secret' },

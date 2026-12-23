@@ -33,7 +33,7 @@ call:  browser ──POST /api/call/token──▶ Vercel Function (caps, one-us
 - **Web search only when it's needed.** OpenRouter's web plugin costs credits even with a free model, so it is attached only when the latest message asks for a search or needs current facts (news, weather, "today", …), or when you turn it on yourself.
 - **No long-lived cloud keys for Android releases.** The release workflow signs in to Google Cloud with Workload Identity Federation, and the signing keystore and `google-services.json` come from GitHub secrets; neither file is committed.
 
-- **Calls are a capped demo for guests.** Anyone can call, but calls spend the owner's free Gemini allowance, so a guest call lasts 3 minutes (the token itself expires then), can't be resumed, and the server allows 20 guest calls a day in total and 3 per visitor (counted in Vercel Blob, one small file per call so concurrent calls can't race). Anonymous sign-in exists, so being signed in doesn't lift the cap: only the owner's code (`/#code=…` once in the browser) or an email listed in `NORA_UNCAPPED_EMAILS` does.
+- **Calls are a capped demo for guests.** Anyone can call, but calls spend the owner's free Gemini allowance, so a guest call lasts 5 minutes (the token itself expires then), can't be resumed, and the server allows 20 guest calls a day in total and 3 per visitor (counted in Vercel Blob, one small file per call so concurrent calls can't race). Anonymous sign-in exists, so being signed in doesn't lift the cap: only the owner's code (`/#code=…` once in the browser) or an email listed in `NORA_UNCAPPED_EMAILS` does.
 - **Ready for Nuance.** [Nuance Labs](https://www.nuancelabs.ai/) has a far more lifelike video face but doesn't serve India yet. Its engine is already wired in (`src/call/nuanceEngine.ts`, `/api/call/nuance-token`): set `NUANCE_API_KEY` and `ENGINE=nuance` and calls switch over, with the same caps. Untested end to end until a key exists.
 
 ## Tests and running locally
@@ -98,7 +98,7 @@ No Google/GitHub OAuth client is required.
 | `ACCESS_CODE` | Vercel | Owner's code for uncapped calls |
 | `NORA_UNCAPPED_EMAILS` | Vercel, optional | Comma-separated signed-in emails with uncapped calls |
 | `CALL_LIMITS` | Vercel, optional | `off` = no call limits for anyone, nothing counted (set in production since Dec 2026). Unset to use the guest caps below |
-| `GUEST_CALL_SECONDS`, `GUEST_CALLS_PER_DAY`, `GUEST_CALLS_PER_IP` | Vercel, optional | Defaults 180, 20, 3 (production sets 50 a day) |
+| `GUEST_CALL_SECONDS`, `GUEST_CALLS_PER_DAY`, `GUEST_CALLS_PER_IP` | Vercel, optional | Defaults 300, 20, 3 (production sets 50 a day) |
 | `NUANCE_API_KEY`, `ENGINE=nuance` | Vercel, later | Switches calls to Nuance Live |
 
 Do **not** put `OPENROUTER_API_KEY` in Convex or any `VITE_*` client variable. **Never commit real secrets.**

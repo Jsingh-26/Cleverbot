@@ -18,7 +18,7 @@ type Props = {
   /** Opens the Knowledge Base drawer right over the call/start screen. */
   onOpenKnowledgeBase: () => void;
   kbDocCount: number;
-  /** Demo time cap in seconds for public visitors (default 180). */
+  /** Demo time cap in seconds for public visitors (default 300). */
   guestSeconds?: number;
   /** True when caller holds the owner ACCESS_CODE (#code=...) for unlimited calls. */
   isOwnerUncapped?: boolean;
@@ -51,7 +51,7 @@ export function CallScreen({
   onClose,
   onOpenKnowledgeBase,
   kbDocCount,
-  guestSeconds = 180,
+  guestSeconds = 300,
   isOwnerUncapped = false,
   autoStart = false,
 }: Props) {
