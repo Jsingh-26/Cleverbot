@@ -1,8 +1,8 @@
 // Nora's screen, which is also Cleverbot's start screen: her face, one big
 // Call button and a quiet "Type instead" link to chat. During a call: live
 // activity indicator (Listening / Thinking / Speaking), optional live captions,
-// push-to-talk mode for noisy rooms, and a typed message fallback right on the
-// call screen. The avatar credit sits behind (i).
+// push-to-talk mode for noisy rooms, typed message fallback, and direct access
+// to the Bring-Your-Own Knowledge Base drawer.
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { CallActivity, CallEngine, CallHeaders, TranscriptChunk } from './types';
 
@@ -11,6 +11,9 @@ type Props = {
   headers: CallHeaders;
   /** Leaves for the chat. */
   onClose: () => void;
+  /** Opens the Knowledge Base drawer right over the call/start screen. */
+  onOpenKnowledgeBase: () => void;
+  kbDocCount: number;
   /** Start the call as soon as her face is ready (the tap that opened this counts). */
   autoStart?: boolean;
 };
@@ -26,7 +29,14 @@ type CaptionEntry = {
 
 const MAX_CAPTIONS = 30;
 
-export function CallScreen({ engineName, headers, onClose, autoStart = false }: Props) {
+export function CallScreen({
+  engineName,
+  headers,
+  onClose,
+  onOpenKnowledgeBase,
+  kbDocCount,
+  autoStart = false,
+}: Props) {
   const faceRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<CallEngine | null>(null);
   const headersRef = useRef(headers);
@@ -256,7 +266,14 @@ export function CallScreen({ engineName, headers, onClose, autoStart = false }: 
             : 'listening';
 
   return (
-    <div className="call-screen" data-state={state} role="dialog" aria-modal="true" aria-label="Call with Nora">
+    <div
+      className="call-screen"
+      data-state={state}
+      data-typebar={typeBarOpen ? 'open' : 'closed'}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Call with Nora"
+    >
       <div ref={faceRef} className="call-face" aria-hidden={faceUnavailable} />
 
       {faceUnavailable && (
@@ -275,6 +292,15 @@ export function CallScreen({ engineName, headers, onClose, autoStart = false }: 
       )}
 
       <div className="call-top-actions">
+        <button
+          type="button"
+          className={`call-pill-btn${kbDocCount > 0 ? ' call-pill-btn--accent' : ''}`}
+          aria-label="Knowledge Base"
+          title="Upload PDF, DOCX, TXT, MD, or CSV Knowledge Base"
+          onClick={onOpenKnowledgeBase}
+        >
+          {kbDocCount > 0 ? `KB (${kbDocCount})` : 'KB'}
+        </button>
         {state === 'live' && (
           <>
             <button
@@ -311,7 +337,7 @@ export function CallScreen({ engineName, headers, onClose, autoStart = false }: 
 
       {creditOpen && (
         <p className="call-credit" role="note">
-          Avatar “Brunette” by Ready Player Me (CC BY-NC 4.0).{' '}
+          3D avatar built with MPFB2 / MakeHuman (CC0 1.0).{' '}
           <a href="https://github.com/met4citizen/TalkingHead" target="_blank" rel="noreferrer">TalkingHead</a> and{' '}
           <a href="https://github.com/met4citizen/HeadAudio" target="_blank" rel="noreferrer">HeadAudio</a> (MIT).
         </p>

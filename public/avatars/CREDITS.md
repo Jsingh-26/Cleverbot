@@ -1,4 +1,5 @@
 # Credits
 
-- `brunette.glb`: "Brunette" avatar from the TalkingHead project (https://github.com/met4citizen/TalkingHead), made with Ready Player Me. CC BY-NC 4.0: non-commercial use, credited on the call screen.
+- `nora.glb`: CC0 1.0 avatar created with MPFB2 / MakeHuman (commercial-safe, optimized with glTF-Transform Meshopt + WebP).
 - `../vendor/headaudio/`: HeadAudio by Mika Suominen (https://github.com/met4citizen/HeadAudio), MIT (see its LICENSE).
+- `@met4citizen/talkinghead`: TalkingHead by Mika Suominen (https://github.com/met4citizen/TalkingHead), MIT.

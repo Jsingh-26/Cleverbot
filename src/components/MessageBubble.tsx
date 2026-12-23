@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { formatModelName } from '../lib/config';
 import { downloadMessageAsHtml } from '../lib/exportMessage';
 import { highlightCodeBlocks, safeMarkdown } from '../lib/markdown';
+import type { KnowledgeCitation } from '../lib/knowledgeBase';
 
 export type LocalMessage = {
   id: string;
@@ -11,6 +12,7 @@ export type LocalMessage = {
   streaming?: boolean;
   requestedFile?: 'html';
   retryable?: boolean;
+  citations?: KnowledgeCitation[];
 };
 
 type Props = {
@@ -69,6 +71,22 @@ export function MessageBubble({ message, onRetry, retryDisabled = false }: Props
           ) : null}
         </div>
       </div>
+      {message.role === 'assistant' && !message.streaming && message.citations && message.citations.length > 0 && (
+        <div className="kb-citations" aria-label="Knowledge Base sources">
+          <div className="kb-citations-label">Sources from your Knowledge Base</div>
+          <div className="kb-citations-list">
+            {message.citations.map((c, idx) => (
+              <div key={`${c.docTitle}-${idx}`} className="kb-citation-card">
+                <div className="kb-citation-title">
+                  {c.docTitle}
+                  {c.section ? <span className="kb-citation-section"> · {c.section}</span> : null}
+                </div>
+                <p className="kb-citation-snippet">{c.snippet}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       {message.role === 'assistant' && !message.streaming && (
         <div className="message-meta">
           {message.modelId && (

@@ -38,7 +38,9 @@
     "convex": "^1.46.0",
     "dompurify": "^3.4.15",
     "highlight.js": "^11.12.0",
+    "mammoth": "^1.13.1",
     "marked": "^18.0.13",
+    "pdfjs-dist": "^6.5.438",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "three": "^0.186.1"

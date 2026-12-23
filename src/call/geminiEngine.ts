@@ -1,8 +1,8 @@
 // Gemini Live engine: Nora's ears, voice and brain come from Gemini Live (free
-// tier); her face is a 3D avatar drawn in the browser by TalkingHead and
-// lip-synced from her voice by HeadAudio. Ported from Jsingh-26/nora-news.
+// tier); her face is a commercial-safe CC0 3D avatar (MPFB2) drawn in the browser
+// by TalkingHead with ACESFilmic studio lighting and lip-synced by HeadAudio.
 //
-// Hard-won details kept from there:
+// Hard-won details kept:
 // - head.streamStart() creates a new 24 kHz AudioContext, so HeadAudio must be
 //   built after it, on that context, or no visemes come out.
 // - The mic starts after the socket is up, so a permission prompt can't stall setup.
@@ -10,10 +10,11 @@
 //   inactivity close doesn't end a muted call.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { GREETING, nowLine, runSearch, tokenError, type CallEngine, type CallEvents, type CallHeaders } from './types';
+import { getKnowledgeState, hydrateKnowledgeBase, searchKnowledgeChunks } from '../lib/knowledgeBase';
 
 const WS_URL =
   'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
-const AVATAR = { url: '/avatars/brunette.glb', body: 'F', avatarMood: 'happy', lipsyncLang: 'en' };
+const AVATAR = { url: '/avatars/nora.glb', body: 'F', avatarMood: 'happy', lipsyncLang: 'en' };
 const HEADAUDIO = '/vendor/headaudio/headaudio.min.mjs';
 const CONNECT_TIMEOUT_MS = 10_000;
 
@@ -73,25 +74,45 @@ function disposeThreeResources(head: any) {
   } catch { /* ignore */ }
 }
 
-// Face close-up, like a video call: head and neck fill the screen, so her
-// arms are never in shot and nothing moves in and out at the edges. Tuned at
-// 412x915 (head top ~12% down, chin ~59%). Wide screens get head and shoulders.
+// Responsive framing for desktop & mobile web: keeps Nora's head and upper
+// shoulders cleanly centered in the upper-middle safe area, never clipped at
+// the top or hidden behind bottom call controls / captions.
 function framing(): { cameraDistance: number; cameraY: number } {
-  const aspect = window.innerWidth / Math.max(1, window.innerHeight);
-  return aspect < 0.8 ? { cameraDistance: 0.6, cameraY: 0.6 } : { cameraDistance: 0.9, cameraY: 0.7 };
+  const w = window.visualViewport?.width ?? window.innerWidth;
+  const h = Math.max(1, window.visualViewport?.height ?? window.innerHeight);
+  const aspect = w / h;
+  if (aspect < 0.72) {
+    // Narrow mobile portrait (e.g. 390x844)
+    return { cameraDistance: 0.68, cameraY: 0.56 };
+  }
+  if (aspect < 1.15) {
+    // Tablet / square split-screen
+    return { cameraDistance: 0.82, cameraY: 0.64 };
+  }
+  // Wide desktop
+  return { cameraDistance: 0.95, cameraY: 0.68 };
 }
 
-// She stands relaxed with her arms at her sides: the library's idle poses
-// (hand on hip, wide stance, body turn) are replaced with its straight pose,
-// and her idle body turn is kept small.
+// Keep her posture calm and professional: straight pose with subtle natural sway.
 type Anim = { name: string; idle?: { vs: Record<string, unknown> }; [k: string]: unknown };
 function calmPoses(head: { animMoods?: Record<string, { anims: Anim[] }> }) {
   for (const mood of Object.values(head.animMoods ?? {})) {
     mood.anims = mood.anims.map((a) =>
       a.name === 'pose' ? { name: 'pose', alt: [{ delay: [5000, 30000], vs: { pose: ['straight'] } }] } : a,
     );
-    for (const a of mood.anims) if (a.name === 'head' && a.idle) a.idle.vs.bodyRotateY = [[-0.12, 0.12]];
+    for (const a of mood.anims) if (a.name === 'head' && a.idle) a.idle.vs.bodyRotateY = [[-0.1, 0.1]];
   }
+}
+
+/** Infers a subtle, cohesive business mood shift from Nora's spoken words. */
+function inferProfessionalMood(text: string): 'happy' | 'neutral' | null {
+  if (/\b(hello|hi|welcome|glad|happy|great|wonderful|pleasure|of course|absolutely|certainly|thank)\b/i.test(text)) {
+    return 'happy';
+  }
+  if (/\b(sorry|unfortunately|however|important|note that|policy|technical|detail|according to|specifically)\b/i.test(text)) {
+    return 'neutral';
+  }
+  return null;
 }
 
 // Says what stopped the mic, in words a caller can act on.
@@ -134,6 +155,9 @@ export class GeminiEngine implements CallEngine {
   private head: any = null;
   private lips: any = null;
   private canvas: HTMLCanvasElement | null = null;
+  private pmrem: any = null;
+  private envRT: any = null;
+  private studioLights: any[] = [];
   private ws: WebSocket | null = null;
   private handle: string | null = null;
   private ticket = '';
@@ -144,6 +168,9 @@ export class GeminiEngine implements CallEngine {
   private ready = false;
   private muted = false;
   private liveNote = '';
+  private currentMood: 'happy' | 'neutral' = 'happy';
+  private lastMoodChange = 0;
+  private lastListenCue = 0;
   private limitTimer: ReturnType<typeof setTimeout> | null = null;
   private onVisibility = () => (document.hidden ? this.head?.stop() : this.head?.start());
   private onResize = () => this.head?.setView('head', framing());
@@ -161,6 +188,46 @@ export class GeminiEngine implements CallEngine {
 
   constructor(private events: CallEvents, private headers: CallHeaders) {}
 
+  private async upgradeStudioLighting() {
+    const head = this.head;
+    if (!head?.renderer || !head?.scene) return;
+    try {
+      const [THREE, { RoomEnvironment }] = await Promise.all([
+        import('three'),
+        import('three/examples/jsm/environments/RoomEnvironment.js'),
+      ]);
+      const renderer = head.renderer;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.05;
+      if ('outputColorSpace' in renderer && THREE.SRGBColorSpace) {
+        renderer.outputColorSpace = THREE.SRGBColorSpace;
+      }
+
+      // Procedural studio IBL environment for lifelike skin & eye reflections
+      this.pmrem = new THREE.PMREMGenerator(renderer);
+      const roomEnv = new RoomEnvironment();
+      this.envRT = this.pmrem.fromScene(roomEnv, 0.04);
+      head.scene.environment = this.envRT.texture;
+      if ('environmentIntensity' in head.scene) head.scene.environmentIntensity = 0.65;
+      roomEnv.dispose();
+
+      // Balanced 3-point studio lighting: soft key + warm fill + subtle cool rim
+      const keyLight = new THREE.DirectionalLight(0xfff6eb, 1.35);
+      keyLight.position.set(1.4, 2.2, 2.4);
+
+      const fillLight = new THREE.DirectionalLight(0xdbeafe, 0.55);
+      fillLight.position.set(-1.8, 1.5, 1.8);
+
+      const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.75);
+      rimLight.position.set(-1.2, 2.3, -2.0);
+
+      head.scene.add(keyLight, fillLight, rimLight);
+      this.studioLights = [keyLight, fillLight, rimLight];
+    } catch (e) {
+      console.warn('Studio lighting upgrade skipped:', e);
+    }
+  }
+
   async prepare(el: HTMLElement): Promise<void> {
     if (this.head) return;
     this.events.status('Loading Nora…');
@@ -172,20 +239,18 @@ export class GeminiEngine implements CallEngine {
         lipsyncLang: 'en',
         cameraView: 'head',
         ...framing(),
-        // Keep her upright and facing you: the library's idle poses lean and
-        // turn her body; 0.15 keeps 15% of that sway. More eye contact, smaller
-        // head turns, so she looks at you most of the time but still moves.
-        modelMovementFactor: 0.15,
-        avatarIdleEyeContact: 0.7,
-        avatarIdleHeadMove: 0.3,
-        avatarSpeakingEyeContact: 0.85,
-        avatarSpeakingHeadMove: 0.4,
+        modelMovementFactor: 0.14,
+        avatarIdleEyeContact: 0.75,
+        avatarIdleHeadMove: 0.28,
+        avatarSpeakingEyeContact: 0.88,
+        avatarSpeakingHeadMove: 0.36,
         cameraRotateEnable: false,
         cameraZoomEnable: false,
         cameraPanEnable: false,
-        lightAmbientIntensity: 2,
+        lightAmbientIntensity: 0.65,
       });
       calmPoses(this.head);
+      await this.upgradeStudioLighting();
       await this.head.showAvatar(AVATAR);
       this.head.poseName = 'straight';
       this.head.setPoseFromTemplate(this.head.poseTemplates.straight, 0);
@@ -200,6 +265,7 @@ export class GeminiEngine implements CallEngine {
 
       document.addEventListener('visibilitychange', this.onVisibility);
       window.addEventListener('resize', this.onResize);
+      window.visualViewport?.addEventListener('resize', this.onResize);
       this.events.faceUnavailable?.(false);
       this.events.status('');
     } catch (e) {
@@ -233,12 +299,14 @@ export class GeminiEngine implements CallEngine {
     try {
       const { HeadAudio } = await import(/* @vite-ignore */ HEADAUDIO);
       await head.audioCtx.audioWorklet.addModule('/vendor/headaudio/headworklet.min.mjs');
-      const lips = new HeadAudio(head.audioCtx, { visemeMinMs: 120 });
+      // Tuned for crisp, responsive lip-sync without robotic jaw chatter
+      const lips = new HeadAudio(head.audioCtx, { visemeMinMs: 85, visemeMaxMs: 320 });
       await lips.loadModel('/vendor/headaudio/model-en-mixed.bin');
       head.audioStreamGainNode.connect(lips);
       lips.onvalue = (key: string, value: number) => {
+        if (!head.mtAvatar?.[key]) return;
         Object.assign(head.mtAvatar[key], { newvalue: value, needsUpdate: true });
-        if (value > 0.2) (window as any).noraLipFrames = ((window as any).noraLipFrames ?? 0) + 1; // read by tests
+        if (value > 0.2) (window as any).noraLipFrames = ((window as any).noraLipFrames ?? 0) + 1;
       };
       head.opt.update = lips.update.bind(lips);
       lips.start();
@@ -281,10 +349,12 @@ export class GeminiEngine implements CallEngine {
   }
 
   private async mintToken(): Promise<{ token: string; limitSeconds: number | null }> {
+    await hydrateKnowledgeBase();
+    const kbTitles = getKnowledgeState().docs.map((d) => d.title).slice(0, 10);
     const r = await fetch('/api/call/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...this.headers() },
-      body: JSON.stringify({ handle: this.handle }),
+      body: JSON.stringify({ handle: this.handle, kbTitles }),
       signal: AbortSignal.timeout(CONNECT_TIMEOUT_MS),
     });
     if (!r.ok) throw await tokenError(r);
@@ -345,6 +415,26 @@ export class GeminiEngine implements CallEngine {
     });
   }
 
+  private maybeShiftMood(text: string) {
+    if (!this.head?.setMood) return;
+    const now = Date.now();
+    if (now - this.lastMoodChange < 4000) return;
+    const next = inferProfessionalMood(text);
+    if (next && next !== this.currentMood) {
+      this.currentMood = next;
+      this.lastMoodChange = now;
+      try { this.head.setMood(next); } catch { /* ignore */ }
+    }
+  }
+
+  private pulseListeningCue() {
+    if (!this.head) return;
+    const now = Date.now();
+    if (now - this.lastListenCue < 2500) return;
+    this.lastListenCue = now;
+    try { this.head.lookAtCamera?.(1400); } catch { /* ignore */ }
+  }
+
   private onMessage(msg: any) {
     const head = this.head;
     const sc = msg.serverContent;
@@ -352,6 +442,7 @@ export class GeminiEngine implements CallEngine {
       if (sc.inputTranscription?.text || sc.inputTranscription?.finished) {
         const text = String(sc.inputTranscription.text ?? '');
         const finished = Boolean(sc.inputTranscription.finished);
+        if (text) this.pulseListeningCue();
         if (text || finished) {
           this.events.transcript?.({ speaker: 'user', text, finished });
         }
@@ -360,6 +451,7 @@ export class GeminiEngine implements CallEngine {
       if (sc.outputTranscription?.text || sc.outputTranscription?.finished) {
         const text = String(sc.outputTranscription.text ?? '');
         const finished = Boolean(sc.outputTranscription.finished);
+        if (text) this.maybeShiftMood(text);
         if (text || finished) {
           this.events.transcript?.({ speaker: 'nora', text, finished });
         }
@@ -393,8 +485,51 @@ export class GeminiEngine implements CallEngine {
       setTimeout(() => this.ending && this.finish(''), 8000);
       return;
     }
+
     this.events.activity?.('thinking');
     const query = typeof call.args?.query === 'string' ? call.args.query.trim() : '';
+
+    if (call.name === 'lookup_knowledge') {
+      await hydrateKnowledgeBase();
+      const { docs, chunks } = getKnowledgeState();
+      if (!chunks.length) {
+        this.send({
+          toolResponse: {
+            functionResponses: [{
+              id: call.id,
+              name: call.name,
+              response: {
+                found: false,
+                message: 'No Knowledge Base documents are currently uploaded. Let the caller know they can upload a PDF, DOCX, TXT, MD, or CSV using the KB button.',
+                scheduling: 'WHEN_IDLE',
+              },
+            }],
+          },
+        });
+        return;
+      }
+      const hits = searchKnowledgeChunks(query || 'overview', chunks, { topK: 4, maxChars: 2400 });
+      const payload = hits.length
+        ? {
+            found: true,
+            documents: docs.map((d) => d.title),
+            passages: hits.map((h) => ({
+              document: h.chunk.docTitle,
+              section: h.chunk.section ?? null,
+              text: h.chunk.text,
+            })),
+            scheduling: 'WHEN_IDLE',
+          }
+        : {
+            found: false,
+            documents: docs.map((d) => d.title),
+            message: 'No matching passages found in the uploaded documents for that query.',
+            scheduling: 'WHEN_IDLE',
+          };
+      this.send({ toolResponse: { functionResponses: [{ id: call.id, name: call.name, response: payload }] } });
+      return;
+    }
+
     const result =
       call.name === 'search_news' && query
         ? await runSearch(query, this.ticket)
@@ -402,8 +537,6 @@ export class GeminiEngine implements CallEngine {
     this.send({ toolResponse: { functionResponses: [{ id: call.id, name: call.name, response: { ...result, scheduling: 'WHEN_IDLE' } }] } });
   }
 
-  // Gemini ends each connection after about 10 minutes (goAway first). Uncapped
-  // callers carry on through the resumption handle; demo calls just end.
   private async reconnect() {
     if (!this.live || this.reconnecting) return;
     if (!this.handle) { this.finish('The call ended.'); return; }
@@ -453,7 +586,6 @@ export class GeminiEngine implements CallEngine {
       const { token, limitSeconds } = await this.mintToken();
       await this.openSocket(token, true);
       if (limitSeconds) {
-        // The server's token expires then too; this just ends it tidily.
         this.limitTimer = setTimeout(() => this.finish('That was the end of the demo call.'), limitSeconds * 1000);
       }
       this.events.live(limitSeconds);
@@ -491,11 +623,20 @@ export class GeminiEngine implements CallEngine {
     this.finish('');
     document.removeEventListener('visibilitychange', this.onVisibility);
     window.removeEventListener('resize', this.onResize);
+    window.visualViewport?.removeEventListener('resize', this.onResize);
     if (this.canvas) {
       this.canvas.removeEventListener('webglcontextlost', this.onContextLost, false);
       this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored, false);
       this.canvas = null;
     }
+    try {
+      for (const light of this.studioLights) this.head?.scene?.remove?.(light);
+      this.studioLights = [];
+    } catch { /* ignore */ }
+    try { this.envRT?.dispose?.(); } catch { /* ignore */ }
+    try { this.pmrem?.dispose?.(); } catch { /* ignore */ }
+    this.envRT = null;
+    this.pmrem = null;
     try { this.lips?.stop?.(); } catch { /* ignore */ }
     try { this.lips?.disconnect?.(); } catch { /* ignore */ }
     try { this.head?.stop?.(); } catch { /* not started */ }

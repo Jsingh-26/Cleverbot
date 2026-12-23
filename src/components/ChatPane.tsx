@@ -16,6 +16,13 @@ import {
   revokeAttachmentPreviews,
   type ChatAttachment,
 } from '../lib/attachments';
+import {
+  buildRagSystemPrompt,
+  hitsToCitations,
+  searchKnowledgeChunks,
+  type KnowledgeCitation,
+} from '../lib/knowledgeBase';
+import { useKnowledgeBase } from '../hooks/useKnowledgeBase';
 import { ChatInput } from './ChatInput';
 import { HeaderAuth } from './HeaderAuth';
 import { MessageBubble, ThinkingIndicator, type LocalMessage } from './MessageBubble';
@@ -32,6 +39,7 @@ type RetryContext = {
   hasImages: boolean;
   forceWebSearch: boolean;
   requestedFile?: 'html';
+  citations?: KnowledgeCitation[];
   workingThreadId: Id<'threads'> | null;
   userMsgId: string;
 };
@@ -49,12 +57,22 @@ type Props = {
   onRequestLogin: () => void;
   onNewChat: () => void;
   onCall?: () => void;
+  onOpenKnowledgeBase: () => void;
   autoFocusInput?: boolean;
 };
 
-export function ChatPane({ activeThreadId, onThreadCreated, onRequestLogin, onNewChat, onCall, autoFocusInput = true }: Props) {
+export function ChatPane({
+  activeThreadId,
+  onThreadCreated,
+  onRequestLogin,
+  onNewChat,
+  onCall,
+  onOpenKnowledgeBase,
+  autoFocusInput = true,
+}: Props) {
   const { isAuthenticated } = useConvexAuth();
   const { resolved, toggleTheme } = useTheme();
+  const { docs: kbDocs, chunks: kbChunks } = useKnowledgeBase();
   const createThread = useMutation(api.threads.createThread);
   const appendMessage = useMutation(api.messages.appendMessage);
 
@@ -69,6 +87,7 @@ export function ChatPane({ activeThreadId, onThreadCreated, onRequestLogin, onNe
   const [updateStatus, setUpdateStatus] = useState<string | null>(null);
   const displayRef = useRef<HTMLDivElement>(null);
   const persistedAssistantIds = useRef(new Set<string>());
+  const citationsByContent = useRef(new Map<string, KnowledgeCitation[]>());
   const activeRequest = useRef<AbortController | null>(null);
   const lastRetryContext = useRef<RetryContext | null>(null);
 
@@ -87,6 +106,7 @@ export function ChatPane({ activeThreadId, onThreadCreated, onRequestLogin, onNe
         content: m.content,
         modelId: m.modelId,
         requestedFile,
+        citations: m.role === 'assistant' ? citationsByContent.current.get(m.content) : undefined,
       };
     });
     const remoteIds = new Set(remote.map((m) => m.content + m.role));
@@ -104,7 +124,7 @@ export function ChatPane({ activeThreadId, onThreadCreated, onRequestLogin, onNe
   }, [displayMessages, thinking]);
 
   const buildConversation = useCallback(
-    (msgs: LocalMessage[], latestApiContent?: ChatMessage['content']): ChatMessage[] => {
+    (msgs: LocalMessage[], latestApiContent?: ChatMessage['content'], ragSystemPrompt?: string): ChatMessage[] => {
       const base: ChatMessage[] = msgs
         .filter((m) => m.role === 'user' || m.role === 'assistant')
         .slice(-MAX_HISTORY_MESSAGES)
@@ -119,6 +139,9 @@ export function ChatPane({ activeThreadId, onThreadCreated, onRequestLogin, onNe
             break;
           }
         }
+      }
+      if (ragSystemPrompt) {
+        return [{ role: 'system', content: ragSystemPrompt }, ...base];
       }
       return base;
     },
@@ -183,6 +206,7 @@ export function ChatPane({ activeThreadId, onThreadCreated, onRequestLogin, onNe
             modelId: usedModelId,
             streaming: true,
             requestedFile: ctx.requestedFile,
+            citations: ctx.citations,
           },
         ]);
 
@@ -213,10 +237,14 @@ export function ChatPane({ activeThreadId, onThreadCreated, onRequestLogin, onNe
             throw new Error('Model returned an empty response');
           }
 
+          if (ctx.citations?.length) {
+            citationsByContent.current.set(rawResponse, ctx.citations);
+          }
+
           setLocalMessages((prev) =>
             prev.map((m) =>
               m.id === botId
-                ? { ...m, content: rawResponse, streaming: false, modelId: usedModelId }
+                ? { ...m, content: rawResponse, streaming: false, modelId: usedModelId, citations: ctx.citations }
                 : m,
             ),
           );
@@ -286,6 +314,11 @@ export function ChatPane({ activeThreadId, onThreadCreated, onRequestLogin, onNe
       const hasImages = attachments.some((a) => a.kind === 'image');
       const requestedFile = requestsHtmlFile(text) ? ('html' as const) : undefined;
 
+      // Retrieve top relevant Knowledge Base chunks if the user has documents loaded
+      const kbHits = kbChunks.length > 0 ? searchKnowledgeChunks(text, kbChunks, { topK: 5, maxChars: 5500 }) : [];
+      const ragSystemPrompt = kbHits.length > 0 ? buildRagSystemPrompt(kbHits, kbDocs.map((d) => d.title)) : undefined;
+      const citations = kbHits.length > 0 ? hitsToCitations(kbHits) : undefined;
+
       const userMsg: LocalMessage = {
         id: `local-user-${Date.now()}`,
         role: 'user',
@@ -296,7 +329,6 @@ export function ChatPane({ activeThreadId, onThreadCreated, onRequestLogin, onNe
       let assistantReply: string | null = null;
 
       try {
-        // Clear any prior retryable error banners on a new send
         setLocalMessages((prev) => [...prev.filter((m) => m.role !== 'error'), userMsg]);
 
         if (isAuthenticated) {
@@ -324,6 +356,7 @@ export function ChatPane({ activeThreadId, onThreadCreated, onRequestLogin, onNe
               ]
             : [...localMessages, userMsg],
           apiContent,
+          ragSystemPrompt,
         );
 
         assistantReply = await runModelFallback(
@@ -332,6 +365,7 @@ export function ChatPane({ activeThreadId, onThreadCreated, onRequestLogin, onNe
             hasImages,
             forceWebSearch,
             requestedFile,
+            citations,
             workingThreadId,
             userMsgId: userMsg.id,
           },
@@ -366,6 +400,8 @@ export function ChatPane({ activeThreadId, onThreadCreated, onRequestLogin, onNe
       createThread,
       isAuthenticated,
       isProcessing,
+      kbChunks,
+      kbDocs,
       localMessages,
       onThreadCreated,
       remoteMessages,
@@ -419,7 +455,6 @@ export function ChatPane({ activeThreadId, onThreadCreated, onRequestLogin, onNe
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
       if (/tester/i.test(message)) {
-        // An older build that only knew Firebase: send them to the latest release.
         window.open('https://github.com/Jsingh-26/Cleverbot/releases/latest', '_blank');
         setUpdateStatus('Get the new app from GitHub');
       } else {
@@ -451,6 +486,15 @@ export function ChatPane({ activeThreadId, onThreadCreated, onRequestLogin, onNe
           )}
         </div>
         <div className="header-actions">
+          <button
+            type="button"
+            className={`header-kb-btn${kbDocs.length > 0 ? ' header-kb-btn--active' : ''}`}
+            onClick={onOpenKnowledgeBase}
+            title="Upload your own PDF, DOCX, TXT, MD, or CSV Knowledge Base"
+          >
+            <span>Knowledge Base</span>
+            {kbDocs.length > 0 && <span className="header-kb-count">{kbDocs.length}</span>}
+          </button>
           {Capacitor.isNativePlatform() && (
             <button type="button" className="header-update-btn" onClick={() => void checkForUpdates()}>
               {updateStatus ?? 'Check for updates'}
@@ -463,13 +507,26 @@ export function ChatPane({ activeThreadId, onThreadCreated, onRequestLogin, onNe
 
       <div id="chat-display" role="log" aria-label="Chat messages" ref={displayRef}>
         <div className="message-container" role="list">
+          {kbDocs.length > 0 && (
+            <div className="kb-active-bar" role="status">
+              <span className="kb-active-dot" aria-hidden="true" />
+              <span className="kb-active-text">
+                Knowledge Base active ({kbDocs.length} {kbDocs.length === 1 ? 'doc' : 'docs'}):{' '}
+                {kbDocs.slice(0, 2).map((d) => d.title).join(', ')}
+                {kbDocs.length > 2 ? ` +${kbDocs.length - 2} more` : ''}
+              </span>
+              <button type="button" className="kb-active-manage" onClick={onOpenKnowledgeBase}>
+                Manage
+              </button>
+            </div>
+          )}
           {displayMessages.length === 0 && !thinking && (
             <section className="empty-state" aria-label="Start a conversation">
               <div className="empty-mark" aria-hidden="true">C</div>
               <h1>How can I help?</h1>
-              <p>Ask a question, attach a file, speak, or turn on Web for current information.</p>
+              <p>Ask a question, upload your Knowledge Base, speak with Nora, or turn on Web for current information.</p>
               <div className="starter-grid" aria-hidden="true">
-                <span>Explain something</span><span>Write or edit</span><span>Analyze a file</span><span>Search the web</span>
+                <span>Upload a Knowledge Base</span><span>Ask with citations</span><span>Talk to Nora</span><span>Search the web</span>
               </div>
             </section>
           )}
