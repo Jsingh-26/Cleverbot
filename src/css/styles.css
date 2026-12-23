@@ -2154,3 +2154,412 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .message-wrapper { animation: none; }
 }
+
+/* ============================================================================
+   Google-Homepage Minimalist Chat UI & Live Call Countdown Timer
+   ============================================================================ */
+
+/* Airy, nearly invisible header */
+.header--minimal {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-bottom-color: transparent;
+}
+.header-leading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.header-wordmark {
+  border: 0;
+  background: transparent;
+  padding: 0.25rem 0.35rem;
+  font-size: 1.05rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--text-color);
+  opacity: 0.88;
+  cursor: pointer;
+  transition: opacity 0.15s;
+}
+.header-wordmark:hover { opacity: 1; }
+.chat-pane--home .header-wordmark {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.header-icon-btn {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-color);
+  opacity: 0.78;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background-color 0.15s, opacity 0.15s, border-color 0.15s;
+}
+.header-icon-btn:hover {
+  opacity: 1;
+  background: var(--hover-color);
+}
+.header-icon-btn--kb-active {
+  opacity: 1;
+  color: var(--primary-color);
+}
+.header-icon-badge {
+  position: absolute;
+  top: 2px;
+  right: 1px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--primary-color);
+  color: #fff;
+  font-size: 0.65rem;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+}
+
+/* Google-homepage centered empty stage */
+.home-stage {
+  flex: 1;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 4.5rem 1.25rem 3.5rem;
+}
+.home-center {
+  width: 100%;
+  max-width: 42rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.5rem;
+  transform: translateY(-4vh);
+}
+.home-wordmark {
+  font-size: clamp(2.35rem, 6vw, 3.35rem);
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+  margin: 0;
+  background: linear-gradient(135deg, var(--text-color) 35%, var(--primary-color));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  user-select: none;
+}
+
+/* Tactile minimalist pill composer (shared between hero and bottom dock) */
+.input-section--hero {
+  position: static;
+  width: 100%;
+  max-width: 42rem;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.input-section--dock {
+  width: 100%;
+  padding: 0.6rem 1rem max(14px, env(safe-area-inset-bottom));
+  background: linear-gradient(to top, var(--bg-color) 76%, transparent);
+  border: 0;
+}
+.composer-pill {
+  width: 100%;
+  max-width: 46rem;
+  margin: 0 auto;
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 8px 10px 8px 12px;
+  border-radius: 28px;
+  border: 1px solid var(--border-color);
+  background: var(--input-bg);
+  box-shadow: 0 8px 28px var(--shadow-color);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.composer-pill--hero {
+  padding: 10px 12px 10px 14px;
+  box-shadow: 0 14px 40px var(--shadow-color);
+}
+.composer-pill:focus-within {
+  border-color: color-mix(in srgb, var(--primary-color) 70%, transparent);
+  box-shadow: 0 12px 34px var(--shadow-color), 0 0 0 3px rgba(59, 130, 246, 0.16);
+}
+.composer-pill #chat-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-color);
+  font-size: 0.98rem;
+  line-height: 1.5;
+  padding: 7px 6px;
+  resize: none;
+  outline: none;
+  box-shadow: none;
+}
+.composer-pill #chat-input::placeholder {
+  color: var(--text-color);
+  opacity: 0.44;
+}
+
+.composer-icon-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 0;
+  background: transparent;
+  color: var(--text-color);
+  opacity: 0.68;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.14s, opacity 0.14s, color 0.14s;
+}
+.composer-icon-btn:hover:not(:disabled) {
+  opacity: 1;
+  background: var(--hover-color);
+}
+.composer-icon-btn:disabled {
+  opacity: 0.28;
+  cursor: default;
+}
+.composer-icon-btn--active {
+  opacity: 1;
+  background: var(--hover-color);
+}
+.composer-icon-btn--web-on {
+  opacity: 1;
+  color: var(--primary-color);
+  background: rgba(59, 130, 246, 0.14);
+}
+.composer-icon-btn--listening {
+  opacity: 1;
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.14);
+}
+.composer-icon-btn--call {
+  opacity: 0.9;
+  color: #22c55e;
+}
+.composer-icon-btn--call:hover {
+  background: rgba(34, 197, 94, 0.14);
+  color: #16a34a;
+}
+
+.composer-send-btn {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  padding: 0;
+  border-radius: 50%;
+  border: 0;
+  background: var(--primary-color);
+  color: #fff;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: opacity 0.14s, transform 0.1s, background-color 0.14s;
+}
+.composer-send-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.composer-send-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+.composer-send-btn:disabled {
+  opacity: 0.26;
+  cursor: default;
+}
+.composer-send-btn--stop {
+  background: var(--text-color);
+  color: var(--bg-color);
+}
+.composer-send-btn--stop .stop-icon {
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+/* Single sleek Call Nora pill beneath hero bar */
+.home-call-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0.58rem 1.25rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  background: var(--message-bot-bg);
+  color: var(--text-color);
+  font-size: 0.9rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.15s, background-color 0.15s, transform 0.1s;
+}
+.home-call-btn svg { color: #22c55e; }
+.home-call-btn:hover {
+  border-color: rgba(34, 197, 94, 0.55);
+  background: var(--hover-color);
+}
+.home-call-btn:active { transform: scale(0.98); }
+
+/* Minimal guest recent-chats slide-over drawer */
+.guest-history-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(2px);
+}
+.guest-history-drawer {
+  width: min(82vw, 18.5rem);
+  height: 100%;
+  background: var(--message-bot-bg);
+  border-right: 1px solid var(--border-color);
+  padding: 1rem 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.guest-history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.85rem;
+  font-weight: 600;
+  opacity: 0.78;
+  padding: 0 0.25rem;
+}
+.guest-history-new {
+  width: 100%;
+  padding: 0.55rem 0.8rem;
+  border-radius: 0.65rem;
+  border: 1px solid var(--border-color);
+  background: transparent;
+  color: var(--text-color);
+  font-size: 0.86rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.guest-history-new:hover { background: var(--hover-color); }
+.guest-history-list {
+  list-style: none;
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.guest-history-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 0.55rem;
+}
+.guest-history-item:hover,
+.guest-history-item--active {
+  background: var(--hover-color);
+}
+.guest-history-title {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-color);
+  font-size: 0.84rem;
+  text-align: left;
+  padding: 0.5rem 0.6rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.guest-history-del {
+  border: 0;
+  background: transparent;
+  color: var(--text-color);
+  opacity: 0.45;
+  padding: 0.35rem 0.55rem;
+  cursor: pointer;
+}
+.guest-history-del:hover { opacity: 1; color: #ef4444; }
+
+/* Live Call Countdown Timer (subtle pill right above bottom call controls) */
+.call-timer {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0.3rem 0.78rem;
+  border-radius: 999px;
+  background: rgba(11, 15, 23, 0.62);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 0.8rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  transition: background-color 0.25s, border-color 0.25s, color 0.25s;
+}
+.call-timer svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.85;
+}
+.call-timer--warn {
+  background: rgba(180, 83, 9, 0.48);
+  border-color: rgba(251, 191, 36, 0.55);
+  color: #fde68a;
+}
+.call-timer--urgent {
+  background: rgba(185, 28, 28, 0.55);
+  border-color: rgba(248, 113, 113, 0.65);
+  color: #fecaca;
+  animation: call-pulse 0.9s ease-in-out infinite;
+}
+.call-timer--unlimited {
+  color: rgba(134, 239, 172, 0.9);
+  border-color: rgba(74, 222, 128, 0.3);
+}
+
+/* Give mobile captions room above the live timer + controls */
+@media (max-width: 767px) {
+  .call-captions {
+    bottom: calc(134px + env(safe-area-inset-bottom));
+  }
+  .call-screen[data-typebar="open"] .call-captions {
+    bottom: calc(190px + env(safe-area-inset-bottom));
+  }
+}
+
+@media (max-width: 520px) {
+  .home-center {
+    transform: translateY(-2vh);
+    gap: 1.25rem;
+  }
+  .composer-pill--hero {
+    padding: 8px 8px 8px 10px;
+  }
+}

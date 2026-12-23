@@ -22,9 +22,14 @@ import {
   searchKnowledgeChunks,
   type KnowledgeCitation,
 } from '../lib/knowledgeBase';
+import {
+  deleteGuestThread,
+  loadGuestThreads,
+  upsertGuestThread,
+  type GuestThread,
+} from '../lib/guestHistory';
 import { useKnowledgeBase } from '../hooks/useKnowledgeBase';
 import { ChatInput } from './ChatInput';
-import { HeaderAuth } from './HeaderAuth';
 import { MessageBubble, ThinkingIndicator, type LocalMessage } from './MessageBubble';
 import { ThemeToggle } from './ThemeToggle';
 import { useTheme } from '../hooks/useTheme';
@@ -45,8 +50,6 @@ type RetryContext = {
 };
 
 type CleverbotUpdatesPlugin = {
-  // state comes from the GitHub-release updater (Dec 2026 builds on); older
-  // Firebase builds return only updateAvailable.
   checkForUpdates: () => Promise<{ updateAvailable: boolean; state?: 'up-to-date' | 'allow-installs' | 'installing' }>;
 };
 const CleverbotUpdates = registerPlugin<CleverbotUpdatesPlugin>('CleverbotUpdates');
@@ -54,7 +57,6 @@ const CleverbotUpdates = registerPlugin<CleverbotUpdatesPlugin>('CleverbotUpdate
 type Props = {
   activeThreadId: Id<'threads'> | null;
   onThreadCreated: (id: Id<'threads'>) => void;
-  onRequestLogin: () => void;
   onNewChat: () => void;
   onCall?: () => void;
   onOpenKnowledgeBase: () => void;
@@ -64,7 +66,6 @@ type Props = {
 export function ChatPane({
   activeThreadId,
   onThreadCreated,
-  onRequestLogin,
   onNewChat,
   onCall,
   onOpenKnowledgeBase,
@@ -80,6 +81,10 @@ export function ChatPane({
     api.messages.listMessages,
     isAuthenticated && activeThreadId ? { threadId: activeThreadId } : 'skip',
   );
+
+  const [guestThreads, setGuestThreads] = useState<GuestThread[]>(() => loadGuestThreads());
+  const [activeGuestId, setActiveGuestId] = useState<string>(() => `g-${Date.now()}`);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   const [localMessages, setLocalMessages] = useState<LocalMessage[]>([]);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -118,10 +123,43 @@ export function ChatPane({
     return [...remote, ...pending];
   }, [isAuthenticated, activeThreadId, remoteMessages, localMessages]);
 
+  const isHome = displayMessages.length === 0 && !thinking;
+
+  // Persist completed guest chats to localStorage automatically
+  useEffect(() => {
+    if (isAuthenticated) return;
+    const finished = localMessages.filter((m) => (m.role === 'user' || m.role === 'assistant') && !m.streaming);
+    if (!finished.length) return;
+    setGuestThreads((prev) => upsertGuestThread(prev, activeGuestId, finished));
+  }, [isAuthenticated, localMessages, activeGuestId]);
+
   useEffect(() => {
     const el = displayRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [displayMessages, thinking]);
+
+  const startFreshChat = useCallback(() => {
+    activeRequest.current?.abort();
+    setLocalMessages([]);
+    setActiveGuestId(`g-${Date.now()}`);
+    setHistoryOpen(false);
+    onNewChat();
+  }, [onNewChat]);
+
+  const openGuestThread = useCallback((thread: GuestThread) => {
+    activeRequest.current?.abort();
+    setActiveGuestId(thread.id);
+    setLocalMessages(thread.messages);
+    setHistoryOpen(false);
+  }, []);
+
+  const removeGuestThread = useCallback((id: string) => {
+    setGuestThreads((prev) => deleteGuestThread(prev, id));
+    if (id === activeGuestId) {
+      setLocalMessages([]);
+      setActiveGuestId(`g-${Date.now()}`);
+    }
+  }, [activeGuestId]);
 
   const buildConversation = useCallback(
     (msgs: LocalMessage[], latestApiContent?: ChatMessage['content'], ragSystemPrompt?: string): ChatMessage[] => {
@@ -170,10 +208,7 @@ export function ChatPane({
 
       for (const attempt of attempts) {
         const remaining = deadline - Date.now();
-        if (remaining <= 0) {
-          console.warn('Fallback model budget exhausted');
-          break;
-        }
+        if (remaining <= 0) break;
 
         const result = await makeApiRequest(ctx.historyForApi, attempt.index, {
           models,
@@ -314,7 +349,6 @@ export function ChatPane({
       const hasImages = attachments.some((a) => a.kind === 'image');
       const requestedFile = requestsHtmlFile(text) ? ('html' as const) : undefined;
 
-      // Retrieve top relevant Knowledge Base chunks if the user has documents loaded
       const kbHits = kbChunks.length > 0 ? searchKnowledgeChunks(text, kbChunks, { topK: 5, maxChars: 5500 }) : [];
       const ragSystemPrompt = kbHits.length > 0 ? buildRagSystemPrompt(kbHits, kbDocs.map((d) => d.title)) : undefined;
       const citations = kbHits.length > 0 ? hitsToCitations(kbHits) : undefined;
@@ -472,112 +506,156 @@ export function ChatPane({
   }, []);
 
   return (
-    <div className="chat-pane">
-      <header className="header" role="banner">
+    <div className={`chat-pane${isHome ? ' chat-pane--home' : ''}`}>
+      <header className={`header${isHome ? ' header--minimal' : ''}`} role="banner">
         <div className="header-leading">
-          {isAuthenticated ? (
-            <button type="button" className="header-new-chat-btn" onClick={onNewChat}>
-              New chat
+          {!isAuthenticated && guestThreads.length > 0 && (
+            <button
+              type="button"
+              className="header-icon-btn"
+              aria-label="Recent chats"
+              aria-expanded={historyOpen}
+              title="Recent chats"
+              onClick={() => setHistoryOpen((v) => !v)}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+                <path d="M3 12h18M3 6h18M3 18h12" />
+              </svg>
             </button>
-          ) : (
-            <div className="header-brand logo" aria-hidden="true">
-              Cleverbot
-            </div>
+          )}
+          <button
+            type="button"
+            className="header-wordmark"
+            onClick={startFreshChat}
+            title="New chat"
+          >
+            Cleverbot
+          </button>
+          {!isHome && (
+            <button
+              type="button"
+              className="header-icon-btn"
+              aria-label="New chat"
+              title="New chat"
+              onClick={startFreshChat}
+            >
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+            </button>
           )}
         </div>
         <div className="header-actions">
-          <button
-            type="button"
-            className={`header-kb-btn${kbDocs.length > 0 ? ' header-kb-btn--active' : ''}`}
-            onClick={onOpenKnowledgeBase}
-            title="Upload your own PDF, DOCX, TXT, MD, or CSV Knowledge Base"
-          >
-            <span>Knowledge Base</span>
-            {kbDocs.length > 0 && <span className="header-kb-count">{kbDocs.length}</span>}
-          </button>
           {Capacitor.isNativePlatform() && (
             <button type="button" className="header-update-btn" onClick={() => void checkForUpdates()}>
-              {updateStatus ?? 'Check for updates'}
+              {updateStatus ?? 'Update'}
             </button>
           )}
-          <HeaderAuth onRequestLogin={onRequestLogin} />
+          <button
+            type="button"
+            className={`header-icon-btn${kbDocs.length > 0 ? ' header-icon-btn--kb-active' : ''}`}
+            onClick={onOpenKnowledgeBase}
+            aria-label={kbDocs.length > 0 ? `Knowledge Base (${kbDocs.length} documents)` : 'Knowledge Base'}
+            title={kbDocs.length > 0 ? `Knowledge Base (${kbDocs.length})` : 'Knowledge Base'}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" aria-hidden="true">
+              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+              <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+            </svg>
+            {kbDocs.length > 0 && <span className="header-icon-badge">{kbDocs.length}</span>}
+          </button>
           <ThemeToggle resolved={resolved} onToggle={toggleTheme} />
         </div>
       </header>
 
-      <div id="chat-display" role="log" aria-label="Chat messages" ref={displayRef}>
-        <div className="message-container" role="list">
-          {kbDocs.length > 0 && (
-            <div className="kb-active-bar" role="status">
-              <span className="kb-active-dot" aria-hidden="true" />
-              <span className="kb-active-text">
-                Knowledge Base active ({kbDocs.length} {kbDocs.length === 1 ? 'doc' : 'docs'}):{' '}
-                {kbDocs.slice(0, 2).map((d) => d.title).join(', ')}
-                {kbDocs.length > 2 ? ` +${kbDocs.length - 2} more` : ''}
-              </span>
-              <button type="button" className="kb-active-manage" onClick={onOpenKnowledgeBase}>
-                Manage
+      {!isAuthenticated && historyOpen && (
+        <div className="guest-history-backdrop" onClick={() => setHistoryOpen(false)}>
+          <aside
+            className="guest-history-drawer"
+            aria-label="Recent chats"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="guest-history-head">
+              <span>Recent</span>
+              <button type="button" className="header-icon-btn" aria-label="Close" onClick={() => setHistoryOpen(false)}>
+                ✕
               </button>
             </div>
-          )}
-          {displayMessages.length === 0 && !thinking && (
-            <section className="empty-state" aria-label="Start a conversation">
-              <div className="empty-mark" aria-hidden="true">C</div>
-              <h1>Meet Cleverbot &amp; Nora</h1>
-              <p className="empty-subtitle">
-                Upload your company documents for cited answers, chat with live web search, or start a real-time 3D voice call with Nora.
-              </p>
-              <div className="empty-cta-row">
-                {onCall && (
-                  <button type="button" className="empty-cta empty-cta--primary" onClick={onCall}>
-                    Talk to Nora
+            <button type="button" className="guest-history-new" onClick={startFreshChat}>
+              + New chat
+            </button>
+            <ul className="guest-history-list">
+              {guestThreads.map((t) => (
+                <li key={t.id} className={`guest-history-item${t.id === activeGuestId && !isHome ? ' guest-history-item--active' : ''}`}>
+                  <button type="button" className="guest-history-title" onClick={() => openGuestThread(t)}>
+                    {t.title}
                   </button>
-                )}
-                <button type="button" className="empty-cta empty-cta--secondary" onClick={onOpenKnowledgeBase}>
-                  {kbDocs.length > 0 ? `Knowledge Base (${kbDocs.length})` : 'Upload Knowledge Base'}
-                </button>
-              </div>
-              <div className="starter-grid" role="group" aria-label="Suggested prompts">
-                {[
-                  kbDocs.length > 0
-                    ? 'Summarize the key points from my uploaded Knowledge Base'
-                    : 'How can an AI assistant with a custom Knowledge Base help my business?',
-                  'Draft a concise, professional follow-up email after a client demo',
-                  'Outline a 30-day onboarding checklist for a new SaaS customer',
-                  'Write a clean Python function to parse and validate a CSV file',
-                ].map((prompt) => (
                   <button
-                    key={prompt}
                     type="button"
-                    className="starter-chip"
-                    onClick={() => void sendMessage(prompt, [], false)}
+                    className="guest-history-del"
+                    aria-label={`Delete ${t.title}`}
+                    onClick={() => removeGuestThread(t.id)}
                   >
-                    {prompt}
+                    ×
                   </button>
-                ))}
-              </div>
-            </section>
-          )}
-          {displayMessages.map((m) => (
-            <MessageBubble
-              key={m.id}
-              message={m}
-              onRetry={m.role === 'error' && m.retryable ? () => void retryLastMessage() : undefined}
-              retryDisabled={isProcessing}
-            />
-          ))}
-          {thinking && <ThinkingIndicator />}
+                </li>
+              ))}
+            </ul>
+          </aside>
         </div>
-      </div>
+      )}
 
-      <ChatInput
-        disabled={isProcessing}
-        isGenerating={isProcessing}
-        onStop={stopGenerating}
-        onSend={(text, attachments, forceWebSearch) => void sendMessage(text, attachments, forceWebSearch)}
-        onCall={onCall}
-        autoFocus={autoFocusInput}
-      />
+      {isHome ? (
+        <main className="home-stage" aria-label="Start a conversation">
+          <div className="home-center">
+            <h1 className="home-wordmark">Cleverbot</h1>
+            <ChatInput
+              variant="hero"
+              disabled={isProcessing}
+              isGenerating={isProcessing}
+              onStop={stopGenerating}
+              onSend={(text, attachments, forceWebSearch) => void sendMessage(text, attachments, forceWebSearch)}
+              onOpenKnowledgeBase={onOpenKnowledgeBase}
+              autoFocus={autoFocusInput}
+            />
+            {onCall && (
+              <button type="button" className="home-call-btn" onClick={onCall}>
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2" />
+                </svg>
+                <span>Call Nora</span>
+              </button>
+            )}
+          </div>
+        </main>
+      ) : (
+        <>
+          <div id="chat-display" role="log" aria-label="Chat messages" ref={displayRef}>
+            <div className="message-container" role="list">
+              {displayMessages.map((m) => (
+                <MessageBubble
+                  key={m.id}
+                  message={m}
+                  onRetry={m.role === 'error' && m.retryable ? () => void retryLastMessage() : undefined}
+                  retryDisabled={isProcessing}
+                />
+              ))}
+              {thinking && <ThinkingIndicator />}
+            </div>
+          </div>
+
+          <ChatInput
+            variant="dock"
+            disabled={isProcessing}
+            isGenerating={isProcessing}
+            onStop={stopGenerating}
+            onSend={(text, attachments, forceWebSearch) => void sendMessage(text, attachments, forceWebSearch)}
+            onCall={onCall}
+            onOpenKnowledgeBase={onOpenKnowledgeBase}
+            autoFocus={autoFocusInput}
+          />
+        </>
+      )}
     </div>
   );
 }

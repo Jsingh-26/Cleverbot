@@ -10,8 +10,10 @@ type Props = {
   isGenerating?: boolean;
   onStop?: () => void;
   onSend: (text: string, attachments: ChatAttachment[], forceWebSearch: boolean) => void;
-  /** Opens a voice call with Nora; the button shows only when this is set. */
+  /** Opens a voice call with Nora; shown inside the docked composer only (never duplicated in hero). */
   onCall?: () => void;
+  onOpenKnowledgeBase?: () => void;
+  variant?: 'hero' | 'dock';
   /** Focus the message box on mount (off while Nora's screen covers the chat). */
   autoFocus?: boolean;
 };
@@ -41,7 +43,16 @@ function getSpeechRecognitionCtor(): (new () => SpeechRecognitionLike) | null {
   return w.SpeechRecognition || w.webkitSpeechRecognition || null;
 }
 
-export function ChatInput({ disabled, isGenerating, onStop, onSend, onCall, autoFocus = true }: Props) {
+export function ChatInput({
+  disabled,
+  isGenerating,
+  onStop,
+  onSend,
+  onCall,
+  onOpenKnowledgeBase,
+  variant = 'dock',
+  autoFocus = true,
+}: Props) {
   const [value, setValue] = useState('');
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [attachError, setAttachError] = useState<string | null>(null);
@@ -207,10 +218,14 @@ export function ChatInput({ disabled, isGenerating, onStop, onSend, onCall, auto
     ? 'Voice input is not supported in this browser'
     : listening
       ? 'Stop listening'
-      : 'Start voice input';
+      : 'Voice dictation';
 
   return (
-    <div className="input-section" role="form" aria-label="Message input">
+    <div
+      className={`input-section input-section--${variant}`}
+      role="form"
+      aria-label="Message input"
+    >
       {attachments.length > 0 && (
         <ul className="attach-chips" aria-label="Attachments">
           {attachments.map((a) => (
@@ -242,7 +257,7 @@ export function ChatInput({ disabled, isGenerating, onStop, onSend, onCall, auto
           {attachError}
         </p>
       )}
-      <form className="input-group" onSubmit={submit}>
+      <form className={`input-group composer-pill composer-pill--${variant}`} onSubmit={submit}>
         <input
           ref={imageRef}
           type="file"
@@ -263,21 +278,34 @@ export function ChatInput({ disabled, isGenerating, onStop, onSend, onCall, auto
         <div className="attach-menu" ref={attachMenuRef}>
           <button
             type="button"
-            className={`attach-btn${attachMenuOpen ? ' attach-btn--open' : ''}`}
+            className={`composer-icon-btn${attachMenuOpen ? ' composer-icon-btn--active' : ''}`}
             aria-label="Attach a file"
             aria-expanded={attachMenuOpen}
             aria-haspopup="menu"
             disabled={disabled}
             onClick={() => setAttachMenuOpen((v) => !v)}
-            title="Attach a file"
+            title="Attach file"
           >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" aria-hidden="true">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" aria-hidden="true">
               <line x1="12" y1="5" x2="12" y2="19" />
               <line x1="5" y1="12" x2="19" y2="12" />
             </svg>
           </button>
           {attachMenuOpen && (
             <div className="attach-menu-panel" role="menu" aria-label="Attachment options">
+              {onOpenKnowledgeBase && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="attach-menu-item"
+                  onClick={() => {
+                    setAttachMenuOpen(false);
+                    onOpenKnowledgeBase();
+                  }}
+                >
+                  Knowledge Base (PDF, DOCX…)
+                </button>
+              )}
               <button
                 type="button"
                 role="menuitem"
@@ -306,26 +334,24 @@ export function ChatInput({ disabled, isGenerating, onStop, onSend, onCall, auto
 
         <button
           type="button"
-          className={`web-search-btn${forceWebSearch ? ' web-search-btn--active' : ''}`}
+          className={`composer-icon-btn${forceWebSearch ? ' composer-icon-btn--web-on' : ''}`}
           aria-label={forceWebSearch ? 'Web search on' : 'Turn on web search'}
           aria-pressed={forceWebSearch}
-          title={forceWebSearch ? 'Web search on' : 'Search the web for this message'}
+          title={forceWebSearch ? 'Web search on' : 'Search the web'}
           disabled={disabled}
           onClick={() => setForceWebSearch((enabled) => !enabled)}
         >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-            <circle cx="11" cy="11" r="7" />
-            <path d="m20 20-4-4" />
-            <path d="M4 11h14M11 4a11 11 0 0 1 0 14M11 4a11 11 0 0 0 0 14" />
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
           </svg>
-          <span className="web-search-label">Web</span>
         </button>
 
         <textarea
           ref={composerRef}
           id="chat-input"
           rows={1}
-          placeholder={listening ? 'Listening…' : 'Ask me anything...'}
+          placeholder={listening ? 'Listening…' : 'Ask anything…'}
           aria-label="Type your message"
           autoFocus={autoFocus}
           disabled={disabled}
@@ -341,48 +367,43 @@ export function ChatInput({ disabled, isGenerating, onStop, onSend, onCall, auto
 
         <button
           type="button"
-          className={`mic-btn${listening ? ' mic-btn--listening' : ''}`}
+          className={`composer-icon-btn${listening ? ' composer-icon-btn--listening' : ''}`}
           aria-label={micTitle}
           aria-pressed={listening}
           title={micTitle}
           disabled={disabled || !speechSupported}
           onClick={toggleListening}
         >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-            <path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z" />
-            <path d="M19 10v2a7 7 0 01-14 0v-2" />
-            <line x1="12" y1="19" x2="12" y2="23" />
-            <line x1="8" y1="23" x2="16" y2="23" />
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z" />
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+            <line x1="12" y1="19" x2="12" y2="22" />
           </svg>
-          {listening && <span className="mic-listening-label">Listening…</span>}
         </button>
 
-        {onCall && (
+        {variant === 'dock' && onCall && (
           <button
             type="button"
-            className="mic-btn call-btn"
-            aria-label="Talk to Nora (voice call)"
-            title="Talk to Nora"
+            className="composer-icon-btn composer-icon-btn--call"
+            aria-label="Call Nora"
+            title="Call Nora"
             onClick={onCall}
           >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
               <path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2" />
             </svg>
           </button>
         )}
 
         {isGenerating ? (
-          <button id="stop" type="button" aria-label="Stop generating" onClick={onStop}>
+          <button id="stop" className="composer-send-btn composer-send-btn--stop" type="button" aria-label="Stop generating" onClick={onStop}>
             <span className="stop-icon" aria-hidden="true" />
-            <span>Stop</span>
           </button>
         ) : (
-          <button id="send" type="submit" aria-label="Send message" disabled={!canSend}>
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-              <line x1="22" y1="2" x2="11" y2="13" />
-              <polygon points="22 2 15 22 11 13 2 9 22 2" />
+          <button id="send" className="composer-send-btn" type="submit" aria-label="Send message" disabled={!canSend}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 19V5M5 12l7-7 7 7" />
             </svg>
-            <span>Send</span>
           </button>
         )}
       </form>

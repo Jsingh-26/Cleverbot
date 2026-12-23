@@ -1,8 +1,8 @@
 // Nora's screen, which is also Cleverbot's start screen: her face, one big
 // Call button and a quiet "Type instead" link to chat. During a call: live
-// activity indicator (Listening / Thinking / Speaking), optional live captions,
-// push-to-talk mode for noisy rooms, typed message fallback, and direct access
-// to the Bring-Your-Own Knowledge Base drawer.
+// activity indicator (Listening / Thinking / Speaking), live countdown timer
+// for demo calls, optional live captions, push-to-talk mode, typed message
+// fallback, and direct access to the Bring-Your-Own Knowledge Base drawer.
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { CallActivity, CallEngine, CallHeaders, TranscriptChunk } from './types';
 
@@ -14,6 +14,10 @@ type Props = {
   /** Opens the Knowledge Base drawer right over the call/start screen. */
   onOpenKnowledgeBase: () => void;
   kbDocCount: number;
+  /** Demo time cap in seconds for public visitors (default 180). */
+  guestSeconds?: number;
+  /** True when caller holds the owner ACCESS_CODE (#code=...) for unlimited calls. */
+  isOwnerUncapped?: boolean;
   /** Start the call as soon as her face is ready (the tap that opened this counts). */
   autoStart?: boolean;
 };
@@ -28,6 +32,14 @@ type CaptionEntry = {
 };
 
 const MAX_CAPTIONS = 30;
+const DEMO_ENDED_MESSAGE = 'Demo time ended — start a new call or continue in chat.';
+
+function formatCountdown(totalSeconds: number): string {
+  const clamped = Math.max(0, Math.floor(totalSeconds));
+  const m = Math.floor(clamped / 60);
+  const s = clamped % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
 
 export function CallScreen({
   engineName,
@@ -35,6 +47,8 @@ export function CallScreen({
   onClose,
   onOpenKnowledgeBase,
   kbDocCount,
+  guestSeconds = 180,
+  isOwnerUncapped = false,
   autoStart = false,
 }: Props) {
   const faceRef = useRef<HTMLDivElement>(null);
@@ -43,6 +57,7 @@ export function CallScreen({
   headersRef.current = headers;
   const captionsEndRef = useRef<HTMLDivElement>(null);
   const nextCaptionId = useRef(1);
+  const endedByTimerRef = useRef(false);
 
   const [state, setState] = useState<State>('idle');
   const [ready, setReady] = useState(false);
@@ -58,8 +73,8 @@ export function CallScreen({
   const [status, setStatus] = useState('');
   const [canRetry, setCanRetry] = useState(false);
   const [creditOpen, setCreditOpen] = useState(false);
+  const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const autoStarted = useRef(false);
-  const warnTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const appendCaption = useCallback((chunk: TranscriptChunk) => {
     setCaptions((prev) => {
@@ -89,24 +104,28 @@ export function CallScreen({
     let cancelled = false;
     const events = {
       status: (text: string) => !cancelled && setStatus(text),
-      live: (limitSeconds: number | null) => {
+      live: (serverLimitSeconds: number | null) => {
         if (cancelled) return;
+        endedByTimerRef.current = false;
         setState('live');
         setCanRetry(false);
         setActivity('listening');
-        if (limitSeconds && limitSeconds > 30) {
-          warnTimer.current = setTimeout(() => setStatus('30 seconds left in this demo call.'), (limitSeconds - 30) * 1000);
-        }
+        // Enforce guest demo timer client-side even if CALL_LIMITS=off on server,
+        // while keeping the owner's #code=<ACCESS_CODE> browser truly uncapped.
+        const effectiveCap = isOwnerUncapped ? null : (serverLimitSeconds ?? guestSeconds);
+        setSecondsLeft(effectiveCap && effectiveCap > 0 ? effectiveCap : null);
       },
       ended: (text: string) => {
         if (cancelled) return;
-        if (warnTimer.current) clearTimeout(warnTimer.current);
         setState('idle');
         setMuted(false);
         setPttHolding(false);
         setActivity('listening');
-        setStatus(text);
-        setCanRetry(Boolean(text));
+        setSecondsLeft(null);
+        const finalText = endedByTimerRef.current ? DEMO_ENDED_MESSAGE : text;
+        endedByTimerRef.current = false;
+        setStatus(finalText);
+        setCanRetry(Boolean(finalText));
       },
       activity: (next: CallActivity) => !cancelled && setActivity(next),
       transcript: (chunk: TranscriptChunk) => !cancelled && appendCaption(chunk),
@@ -126,11 +145,32 @@ export function CallScreen({
     })();
     return () => {
       cancelled = true;
-      if (warnTimer.current) clearTimeout(warnTimer.current);
       engineRef.current?.dispose();
       engineRef.current = null;
     };
-  }, [engineName, appendCaption]);
+  }, [engineName, appendCaption, guestSeconds, isOwnerUncapped]);
+
+  // Live 1-second countdown timer for demo calls
+  useEffect(() => {
+    if (state !== 'live' || secondsLeft === null) return;
+    if (secondsLeft <= 0) {
+      endedByTimerRef.current = true;
+      engineRef.current?.hangUp();
+      return;
+    }
+    const id = window.setInterval(() => {
+      setSecondsLeft((prev) => {
+        if (prev === null) return null;
+        if (prev <= 1) {
+          endedByTimerRef.current = true;
+          engineRef.current?.hangUp();
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [state, secondsLeft !== null]);
 
   useEffect(() => {
     if (captionsOpen) {
@@ -177,9 +217,11 @@ export function CallScreen({
     const engine = engineRef.current;
     if (!engine) return;
     if (state === 'idle') {
+      endedByTimerRef.current = false;
       setState('connecting');
       setCanRetry(false);
       setCaptions([]);
+      setSecondsLeft(null);
       const startMuted = pttEnabled;
       setMuted(startMuted);
       setPttHolding(false);
@@ -264,6 +306,15 @@ export function CallScreen({
           : muted
             ? 'muted'
             : 'listening';
+
+  const timerTone =
+    secondsLeft === null
+      ? 'unlimited'
+      : secondsLeft <= 10
+        ? 'urgent'
+        : secondsLeft <= 30
+          ? 'warn'
+          : 'normal';
 
   return (
     <div
@@ -371,6 +422,23 @@ export function CallScreen({
       )}
 
       <nav className="call-controls" aria-label="Call">
+        {state === 'live' && (
+          <div
+            className={`call-timer call-timer--${timerTone}`}
+            role="timer"
+            aria-live="off"
+            aria-label={secondsLeft === null ? 'Unlimited call time' : `${formatCountdown(secondsLeft)} remaining`}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 7v5l3 2" />
+            </svg>
+            <span>
+              {secondsLeft === null ? 'Unlimited' : `${formatCountdown(secondsLeft)} left`}
+            </span>
+          </div>
+        )}
+
         {state === 'live' && typeBarOpen && canSendText && (
           <form className="call-type-bar" onSubmit={handleSendTyped}>
             <input

@@ -3,7 +3,6 @@ import { useConvexAuth } from 'convex/react';
 import type { Id } from '../convex/_generated/dataModel';
 import { Sidebar } from './components/Sidebar';
 import { ChatPane } from './components/ChatPane';
-import { AuthOverlay } from './components/AuthOverlay';
 import { KnowledgeBaseDrawer } from './components/KnowledgeBaseDrawer';
 import { useKnowledgeBase } from './hooks/useKnowledgeBase';
 import { refreshSessionModels } from './lib/api';
@@ -16,7 +15,6 @@ export default function App() {
   const [activeThreadId, setActiveThreadId] = useState<Id<'threads'> | null>(null);
   const [guestEpoch, setGuestEpoch] = useState(0);
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [loginOpen, setLoginOpen] = useState(false);
   const [kbOpen, setKbOpen] = useState(false);
   const [modelEpoch, setModelEpoch] = useState(0);
   // Nora's screen opens first when calls are available; chat sits behind it.
@@ -31,8 +29,7 @@ export default function App() {
   }, [modelEpoch, guestEpoch]);
 
   useEffect(() => {
-    if (isAuthenticated) setLoginOpen(false);
-    else setSidebarOpen(false);
+    if (!isAuthenticated) setSidebarOpen(false);
   }, [isAuthenticated]);
 
   useEffect(() => {
@@ -58,8 +55,6 @@ export default function App() {
     setSidebarOpen(false);
   }, []);
 
-  const openLogin = useCallback(() => setLoginOpen(true), []);
-  const closeLogin = useCallback(() => setLoginOpen(false), []);
   const openKb = useCallback(() => setKbOpen(true), []);
   const closeKb = useCallback(() => setKbOpen(false), []);
 
@@ -96,7 +91,6 @@ export default function App() {
         key={isAuthenticated ? String(activeThreadId) : `guest-${guestEpoch}`}
         activeThreadId={activeThreadId}
         onThreadCreated={(id) => setActiveThreadId(id)}
-        onRequestLogin={openLogin}
         onNewChat={handleNewChat}
         onCall={call.engine ? () => setCall({ open: true, autoStart: true }) : undefined}
         onOpenKnowledgeBase={openKb}
@@ -107,6 +101,8 @@ export default function App() {
         <CallScreen
           engineName={call.engine}
           headers={call.headers}
+          guestSeconds={call.guestSeconds}
+          isOwnerUncapped={call.isOwnerUncapped}
           autoStart={call_.autoStart}
           kbDocCount={kbDocs.length}
           onOpenKnowledgeBase={openKb}
@@ -114,7 +110,6 @@ export default function App() {
         />
       )}
       <KnowledgeBaseDrawer open={kbOpen} onClose={closeKb} />
-      <AuthOverlay open={loginOpen} onClose={closeLogin} />
     </div>
   );
 }
