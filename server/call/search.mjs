@@ -7,6 +7,7 @@
 // If every source fails the persona gets an error it can say out loud.
 import { cut, withoutPhoneNumbers } from "./clean.mjs";
 import { json, ticketValid } from "./guard.mjs";
+import { checkRateLimit, rateLimitResponse } from "../lib/rate-limit.mjs";
 
 const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
 const GEMINI_TIMEOUT_MS = Number(process.env.GEMINI_TIMEOUT_MS || 3500);
@@ -79,6 +80,8 @@ async function googleNews(query) {
 
 export default async function handler(request) {
   if (request.method !== "POST") return json(405, { error: "POST only" });
+  const limit = checkRateLimit(request, { bucket: "call-search", max: 20, windowMs: 60_000 });
+  if (!limit.ok) return rateLimitResponse(limit.retryAfter, "Too many search requests. Please wait a moment.");
   let body = {};
   try { body = await request.json(); } catch {}
   if (!ticketValid(body?.ticket)) return json(401, { error: { message: "No active call." } });

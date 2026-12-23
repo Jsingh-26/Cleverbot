@@ -6,6 +6,7 @@
 // demo time is up, and no resumption.
 import { SYSTEM_PROMPT, INSTRUCTIONS, SEARCH_NEWS } from './persona.mjs';
 import { admitCall, issueTicket, json } from './guard.mjs';
+import { checkRateLimit, rateLimitResponse } from '../lib/rate-limit.mjs';
 
 const API = 'https://generativelanguage.googleapis.com/v1beta/auth_tokens';
 const MODEL = () => process.env.GEMINI_LIVE_MODEL || 'gemini-4-live';
@@ -48,6 +49,8 @@ const setup = (handle, resumable) => ({
 
 export default async function handler(request) {
   if (request.method !== 'POST') return json(405, { error: 'POST only' });
+  const limit = checkRateLimit(request, { bucket: 'call-token', max: 6, windowMs: 60_000 });
+  if (!limit.ok) return rateLimitResponse(limit.retryAfter, 'Too many call attempts. Please wait a moment and try again.');
   const key = process.env.GEMINI_API_KEY;
   if (!key) return json(503, { error: 'Calls are not set up.' });
 

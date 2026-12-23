@@ -65,3 +65,40 @@ test('CALL_LIMITS=off admits everyone uncapped without counting', async () => {
     delete process.env.CALL_LIMITS;
   }
 });
+
+test('CALL_LIMITS unset defaults to capped guest calls (resuming refused)', async () => {
+  const { admitCall } = await import('../server/call/guard.mjs');
+  delete process.env.CALL_LIMITS;
+  const admit = await admitCall(new Request('https://x/api/call/token', { method: 'POST' }), { resuming: true });
+  assert.equal(admit.ok, false);
+  assert.equal(admit.status, 403);
+});
+
+test('/api/call/token rate-limits rapid bursts with 429 and Retry-After', async () => {
+  const { resetRateLimits } = await import('../server/lib/rate-limit.mjs');
+  const geminiToken = (await import('../server/call/gemini-token.mjs')).default;
+  resetRateLimits();
+  delete process.env.GEMINI_API_KEY;
+  process.env.ACCESS_CODE = 'owner-call-code';
+
+  const makeReq = (headers = {}) =>
+    new Request('https://x.test/api/call/token', {
+      method: 'POST',
+      headers: { 'x-forwarded-for': '198.51.100.7', ...headers },
+      body: '{}',
+    });
+
+  for (let i = 0; i < 6; i++) {
+    const r = await geminiToken(makeReq());
+    assert.equal(r.status, 503); // passes rate limit, hits missing GEMINI_API_KEY
+  }
+
+  const throttled = await geminiToken(makeReq());
+  assert.equal(throttled.status, 429);
+  assert.ok(Number(throttled.headers.get('Retry-After')) >= 1);
+
+  const owner = await geminiToken(makeReq({ 'x-access-code': 'owner-call-code' }));
+  assert.equal(owner.status, 503); // bypassed rate limit
+  delete process.env.ACCESS_CODE;
+  resetRateLimits();
+});

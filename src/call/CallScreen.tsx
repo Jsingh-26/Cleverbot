@@ -1,8 +1,10 @@
 // Nora's screen, which is also Cleverbot's start screen: her face, one big
-// Call button and a quiet "Type instead" link to chat. During a call: mute and
-// hang up only. No transcript, no typing. The avatar credit sits behind (i).
-import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CallEngine, CallHeaders } from './types';
+// Call button and a quiet "Type instead" link to chat. During a call: live
+// activity indicator (Listening / Thinking / Speaking), optional live captions,
+// push-to-talk mode for noisy rooms, and a typed message fallback right on the
+// call screen. The avatar credit sits behind (i).
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import type { CallActivity, CallEngine, CallHeaders, TranscriptChunk } from './types';
 
 type Props = {
   engineName: 'gemini' | 'nuance';
@@ -15,18 +17,63 @@ type Props = {
 
 type State = 'idle' | 'connecting' | 'live';
 
+type CaptionEntry = {
+  id: number;
+  speaker: 'user' | 'nora';
+  text: string;
+  finished: boolean;
+};
+
+const MAX_CAPTIONS = 30;
+
 export function CallScreen({ engineName, headers, onClose, autoStart = false }: Props) {
   const faceRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<CallEngine | null>(null);
   const headersRef = useRef(headers);
   headersRef.current = headers;
+  const captionsEndRef = useRef<HTMLDivElement>(null);
+  const nextCaptionId = useRef(1);
+
   const [state, setState] = useState<State>('idle');
   const [ready, setReady] = useState(false);
   const [muted, setMuted] = useState(false);
+  const [pttEnabled, setPttEnabled] = useState(false);
+  const [pttHolding, setPttHolding] = useState(false);
+  const [activity, setActivity] = useState<CallActivity>('listening');
+  const [captionsOpen, setCaptionsOpen] = useState(false);
+  const [captions, setCaptions] = useState<CaptionEntry[]>([]);
+  const [typeBarOpen, setTypeBarOpen] = useState(false);
+  const [typedText, setTypedText] = useState('');
+  const [faceUnavailable, setFaceUnavailable] = useState(false);
   const [status, setStatus] = useState('');
+  const [canRetry, setCanRetry] = useState(false);
   const [creditOpen, setCreditOpen] = useState(false);
   const autoStarted = useRef(false);
   const warnTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const appendCaption = useCallback((chunk: TranscriptChunk) => {
+    setCaptions((prev) => {
+      const next = [...prev];
+      const last = next[next.length - 1];
+      if (last && last.speaker === chunk.speaker && !last.finished) {
+        const mergedText = chunk.text ? last.text + chunk.text : last.text;
+        next[next.length - 1] = {
+          ...last,
+          text: mergedText,
+          finished: Boolean(chunk.finished),
+        };
+        return next;
+      }
+      if (!chunk.text.trim()) return prev;
+      next.push({
+        id: nextCaptionId.current++,
+        speaker: chunk.speaker,
+        text: chunk.text,
+        finished: Boolean(chunk.finished),
+      });
+      return next.length > MAX_CAPTIONS ? next.slice(-MAX_CAPTIONS) : next;
+    });
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -35,6 +82,8 @@ export function CallScreen({ engineName, headers, onClose, autoStart = false }: 
       live: (limitSeconds: number | null) => {
         if (cancelled) return;
         setState('live');
+        setCanRetry(false);
+        setActivity('listening');
         if (limitSeconds && limitSeconds > 30) {
           warnTimer.current = setTimeout(() => setStatus('30 seconds left in this demo call.'), (limitSeconds - 30) * 1000);
         }
@@ -44,7 +93,16 @@ export function CallScreen({ engineName, headers, onClose, autoStart = false }: 
         if (warnTimer.current) clearTimeout(warnTimer.current);
         setState('idle');
         setMuted(false);
+        setPttHolding(false);
+        setActivity('listening');
         setStatus(text);
+        setCanRetry(Boolean(text));
+      },
+      activity: (next: CallActivity) => !cancelled && setActivity(next),
+      transcript: (chunk: TranscriptChunk) => !cancelled && appendCaption(chunk),
+      faceUnavailable: (unavailable: boolean) => !cancelled && setFaceUnavailable(unavailable),
+      micUnavailable: () => {
+        if (!cancelled) setTypeBarOpen(true);
       },
     };
     void (async () => {
@@ -62,7 +120,13 @@ export function CallScreen({ engineName, headers, onClose, autoStart = false }: 
       engineRef.current?.dispose();
       engineRef.current = null;
     };
-  }, [engineName]);
+  }, [engineName, appendCaption]);
+
+  useEffect(() => {
+    if (captionsOpen) {
+      captionsEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+  }, [captions, captionsOpen]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && state === 'idle' && onClose();
@@ -70,18 +134,51 @@ export function CallScreen({ engineName, headers, onClose, autoStart = false }: 
     return () => document.removeEventListener('keydown', onKey);
   }, [onClose, state]);
 
+  // Spacebar support for Push-to-Talk when not focused inside a text input.
+  useEffect(() => {
+    if (state !== 'live' || !pttEnabled) return;
+    const isTypingTarget = (target: EventTarget | null) =>
+      target instanceof HTMLElement &&
+      (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || e.repeat || isTypingTarget(e.target)) return;
+      e.preventDefault();
+      setPttHolding(true);
+      setMuted(false);
+      engineRef.current?.setMuted(false);
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || isTypingTarget(e.target)) return;
+      e.preventDefault();
+      setPttHolding(false);
+      setMuted(true);
+      engineRef.current?.setMuted(true);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [state, pttEnabled]);
+
   const toggleCall = useCallback(async () => {
     const engine = engineRef.current;
     if (!engine) return;
     if (state === 'idle') {
       setState('connecting');
-      setMuted(false);
-      engine.setMuted(false);
+      setCanRetry(false);
+      setCaptions([]);
+      const startMuted = pttEnabled;
+      setMuted(startMuted);
+      setPttHolding(false);
+      engine.setMuted(startMuted);
       await engine.start();
     } else {
       engine.hangUp();
     }
-  }, [state]);
+  }, [state, pttEnabled]);
 
   useEffect(() => {
     if (ready && autoStart && !autoStarted.current) {
@@ -91,24 +188,127 @@ export function CallScreen({ engineName, headers, onClose, autoStart = false }: 
   }, [ready, autoStart, toggleCall]);
 
   const toggleMute = useCallback(() => {
+    if (pttEnabled) return;
     const next = !muted;
     setMuted(next);
     engineRef.current?.setMuted(next);
-  }, [muted]);
+  }, [muted, pttEnabled]);
+
+  const togglePtt = useCallback(() => {
+    setPttEnabled((prev) => {
+      const next = !prev;
+      setPttHolding(false);
+      setMuted(next);
+      engineRef.current?.setMuted(next);
+      return next;
+    });
+  }, []);
+
+  const startPttHold = useCallback(() => {
+    if (state !== 'live' || !pttEnabled) return;
+    setPttHolding(true);
+    setMuted(false);
+    engineRef.current?.setMuted(false);
+  }, [state, pttEnabled]);
+
+  const endPttHold = useCallback(() => {
+    if (!pttEnabled) return;
+    setPttHolding(false);
+    setMuted(true);
+    engineRef.current?.setMuted(true);
+  }, [pttEnabled]);
+
+  const handleSendTyped = useCallback(
+    (e: FormEvent) => {
+      e.preventDefault();
+      const clean = typedText.trim();
+      if (!clean || state !== 'live') return;
+      engineRef.current?.sendText?.(clean);
+      setTypedText('');
+    },
+    [typedText, state],
+  );
+
+  const canSendText = typeof engineRef.current?.sendText === 'function' || engineName === 'gemini';
+
+  const activityLabel =
+    state === 'connecting'
+      ? 'Connecting…'
+      : activity === 'speaking'
+        ? 'Speaking'
+        : activity === 'thinking'
+          ? 'Thinking…'
+          : pttEnabled && !pttHolding
+            ? 'Hold to talk'
+            : muted
+              ? 'Muted'
+              : 'Listening';
+
+  const activityTone =
+    state === 'connecting'
+      ? 'connecting'
+      : activity === 'speaking'
+        ? 'speaking'
+        : activity === 'thinking'
+          ? 'thinking'
+          : muted
+            ? 'muted'
+            : 'listening';
 
   return (
     <div className="call-screen" data-state={state} role="dialog" aria-modal="true" aria-label="Call with Nora">
-      <div ref={faceRef} className="call-face" />
+      <div ref={faceRef} className="call-face" aria-hidden={faceUnavailable} />
 
-      <button
-        type="button"
-        className="call-info"
-        aria-label="Credits"
-        aria-expanded={creditOpen}
-        onClick={() => setCreditOpen((v) => !v)}
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></svg>
-      </button>
+      {faceUnavailable && (
+        <div className={`call-fallback-avatar call-fallback-avatar--${activityTone}`} aria-hidden="true">
+          <div className="call-fallback-ring" />
+          <div className="call-fallback-disc">N</div>
+          <span className="call-fallback-name">Nora</span>
+        </div>
+      )}
+
+      {state !== 'idle' && (
+        <div className={`call-activity call-activity--${activityTone}`} role="status" aria-live="polite">
+          <span className="call-activity-dot" aria-hidden="true" />
+          <span>{activityLabel}</span>
+        </div>
+      )}
+
+      <div className="call-top-actions">
+        {state === 'live' && (
+          <>
+            <button
+              type="button"
+              className="call-pill-btn"
+              aria-label={captionsOpen ? 'Hide live captions' : 'Show live captions'}
+              aria-pressed={captionsOpen}
+              onClick={() => setCaptionsOpen((v) => !v)}
+            >
+              CC
+            </button>
+            <button
+              type="button"
+              className="call-pill-btn"
+              aria-label={pttEnabled ? 'Turn off push-to-talk' : 'Turn on push-to-talk'}
+              aria-pressed={pttEnabled}
+              title="Push-to-talk (hold button or Spacebar)"
+              onClick={togglePtt}
+            >
+              PTT
+            </button>
+          </>
+        )}
+        <button
+          type="button"
+          className="call-info"
+          aria-label="Credits"
+          aria-expanded={creditOpen}
+          onClick={() => setCreditOpen((v) => !v)}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></svg>
+        </button>
+      </div>
+
       {creditOpen && (
         <p className="call-credit" role="note">
           Avatar “Brunette” by Ready Player Me (CC BY-NC 4.0).{' '}
@@ -117,9 +317,51 @@ export function CallScreen({ engineName, headers, onClose, autoStart = false }: 
         </p>
       )}
 
-      {status && <p className="call-status" role="status">{status}</p>}
+      {state === 'live' && captionsOpen && (
+        <div className="call-captions" role="log" aria-live="polite" aria-label="Live captions">
+          {captions.length === 0 ? (
+            <p className="call-captions-empty">Live captions will appear here…</p>
+          ) : (
+            captions.map((c) => (
+              <p key={c.id} className={`call-caption call-caption--${c.speaker}`}>
+                <span className="call-caption-speaker">{c.speaker === 'nora' ? 'Nora' : 'You'}:</span>{' '}
+                <span>{c.text}</span>
+              </p>
+            ))
+          )}
+          <div ref={captionsEndRef} />
+        </div>
+      )}
+
+      {status && (
+        <div className="call-status-wrap" role="status">
+          <p className="call-status">{status}</p>
+          {state === 'idle' && canRetry && ready && (
+            <button type="button" className="call-retry-btn" onClick={() => void toggleCall()}>
+              Retry call
+            </button>
+          )}
+        </div>
+      )}
 
       <nav className="call-controls" aria-label="Call">
+        {state === 'live' && typeBarOpen && canSendText && (
+          <form className="call-type-bar" onSubmit={handleSendTyped}>
+            <input
+              type="text"
+              className="call-type-input"
+              value={typedText}
+              onChange={(e) => setTypedText(e.target.value)}
+              placeholder="Type to Nora…"
+              aria-label="Type a message to Nora"
+              maxLength={1000}
+            />
+            <button type="submit" className="call-type-send" disabled={!typedText.trim()}>
+              Send
+            </button>
+          </form>
+        )}
+
         {state === 'idle' ? (
           <>
             <button
@@ -137,20 +379,54 @@ export function CallScreen({ engineName, headers, onClose, autoStart = false }: 
           </>
         ) : (
           <div className="call-live-row">
-            <button
-              type="button"
-              className="call-round call-mute"
-              aria-label={muted ? 'Unmute microphone' : 'Mute microphone'}
-              aria-pressed={muted}
-              disabled={state !== 'live'}
-              onClick={toggleMute}
-            >
-              {muted ? (
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 10V6a3 3 0 0 0-5.7-1.3M9 9v2a3 3 0 0 0 5 2.2" /><path d="M5 11a7 7 0 0 0 11.4 5.4M19 11a7 7 0 0 1-.6 2.8M12 18v3M4 4l16 16" /></svg>
-              ) : (
+            {pttEnabled ? (
+              <button
+                type="button"
+                className={`call-ptt-hold${pttHolding ? ' call-ptt-hold--active' : ''}`}
+                disabled={state !== 'live'}
+                aria-label="Hold to talk"
+                aria-pressed={pttHolding}
+                onPointerDown={startPttHold}
+                onPointerUp={endPttHold}
+                onPointerLeave={endPttHold}
+                onPointerCancel={endPttHold}
+              >
                 <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
-              )}
-            </button>
+                <span>{pttHolding ? 'Release to send' : 'Hold to talk'}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="call-round call-mute"
+                aria-label={muted ? 'Unmute microphone' : 'Mute microphone'}
+                aria-pressed={muted}
+                disabled={state !== 'live'}
+                onClick={toggleMute}
+              >
+                {muted ? (
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 10V6a3 3 0 0 0-5.7-1.3M9 9v2a3 3 0 0 0 5 2.2" /><path d="M5 11a7 7 0 0 0 11.4 5.4M19 11a7 7 0 0 1-.6 2.8M12 18v3M4 4l16 16" /></svg>
+                ) : (
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
+                )}
+              </button>
+            )}
+
+            {canSendText && (
+              <button
+                type="button"
+                className="call-round call-keyboard"
+                aria-label={typeBarOpen ? 'Hide text input' : 'Type to Nora'}
+                aria-pressed={typeBarOpen}
+                disabled={state !== 'live'}
+                onClick={() => setTypeBarOpen((v) => !v)}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="2" y="5" width="20" height="14" rx="2" />
+                  <path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M18 13h.01M9 15h6" />
+                </svg>
+              </button>
+            )}
+
             <button type="button" className="call-round call-main" aria-label="End call" onClick={() => void toggleCall()}>
               <svg viewBox="0 0 24 24" aria-hidden="true" className="filled"><path d="M3 14.5c5-4.6 13-4.6 18 0l-2.3 2.7-3.6-1.4v-2.5a12 12 0 0 0-6.2 0v2.5l-3.6 1.4z" /></svg>
             </button>

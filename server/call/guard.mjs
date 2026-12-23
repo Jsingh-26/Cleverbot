@@ -92,7 +92,7 @@ async function takeGuestSlot(request) {
 export async function admitCall(request, { resuming = false } = {}) {
   // CALL_LIMITS=off (owner's choice, Dec 2026): everyone calls like the owner,
   // signed in or not; nothing is counted. Unset it to bring the guest caps back.
-  if (process.env.CALL_LIMITS === 'off') return { ok: true, uncapped: true, seconds: null };
+  if ((process.env.CALL_LIMITS ?? '').trim().toLowerCase() === 'off') return { ok: true, uncapped: true, seconds: null };
   if (await isUncapped(request)) return { ok: true, uncapped: true, seconds: null };
   if (resuming) return { ok: false, status: 403, error: 'Demo calls can’t be resumed.' };
   try {
@@ -122,8 +122,8 @@ export function ticketValid(ticket) {
   return sameText(mac, sign(payload)) && Number(payload) > Date.now();
 }
 
-export const json = (status, payload) =>
+export const json = (status, payload, extraHeaders = {}) =>
   new Response(JSON.stringify(payload), {
     status,
-    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...extraHeaders },
   });

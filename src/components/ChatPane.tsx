@@ -24,6 +24,17 @@ import { useTheme } from '../hooks/useTheme';
 import { requestsHtmlFile } from '../lib/fileIntent';
 
 const MAX_HISTORY_MESSAGES = 24;
+const FALLBACK_BUDGET_MS = 22_000;
+const PER_ATTEMPT_TIMEOUT_MS = 12_000;
+
+type RetryContext = {
+  historyForApi: ChatMessage[];
+  hasImages: boolean;
+  forceWebSearch: boolean;
+  requestedFile?: 'html';
+  workingThreadId: Id<'threads'> | null;
+  userMsgId: string;
+};
 
 type CleverbotUpdatesPlugin = {
   // state comes from the GitHub-release updater (Dec 2026 builds on); older
@@ -59,6 +70,7 @@ export function ChatPane({ activeThreadId, onThreadCreated, onRequestLogin, onNe
   const displayRef = useRef<HTMLDivElement>(null);
   const persistedAssistantIds = useRef(new Set<string>());
   const activeRequest = useRef<AbortController | null>(null);
+  const lastRetryContext = useRef<RetryContext | null>(null);
 
   const displayMessages: LocalMessage[] = useMemo(() => {
     if (!isAuthenticated || !activeThreadId) {
@@ -113,6 +125,152 @@ export function ChatPane({ activeThreadId, onThreadCreated, onRequestLogin, onNe
     [],
   );
 
+  const runModelFallback = useCallback(
+    async (ctx: RetryContext, controller: AbortController): Promise<string | null> => {
+      const task = detectTaskHint(ctx.historyForApi, { hasImages: ctx.hasImages });
+      const models = await refreshSessionModels({ task });
+      if (controller.signal.aborted) return null;
+
+      let succeeded = false;
+      let assistantReply: string | null = null;
+      let rateLimitedMessage: string | null = null;
+      const deadline = Date.now() + FALLBACK_BUDGET_MS;
+
+      const attempts: Array<{ auto: boolean; index: number; label: string }> = [
+        { auto: true, index: 0, label: 'auto' },
+        ...models.slice(0, 5).map((id, index) => ({
+          auto: false,
+          index,
+          label: id,
+        })),
+      ];
+
+      for (const attempt of attempts) {
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) {
+          console.warn('Fallback model budget exhausted');
+          break;
+        }
+
+        const result = await makeApiRequest(ctx.historyForApi, attempt.index, {
+          models,
+          auto: attempt.auto,
+          maxRetries: 1,
+          timeoutMs: Math.min(remaining, PER_ATTEMPT_TIMEOUT_MS),
+          signal: controller.signal,
+          forceWebSearch: ctx.forceWebSearch,
+        });
+        if (!result.success) {
+          if (result.aborted || controller.signal.aborted) break;
+          if (result.rateLimited) {
+            const wait = result.retryAfter ? ` Wait about ${result.retryAfter}s and try again.` : ' Wait a moment and try again.';
+            rateLimitedMessage = `You’re sending messages a little too fast.${wait}`;
+            break;
+          }
+          console.warn(`Model ${attempt.label} failed:`, result.error);
+          continue;
+        }
+
+        setThinking(false);
+        const botId = `local-bot-${Date.now()}`;
+        let usedModelId = result.modelId;
+        setLocalMessages((prev) => [
+          ...prev,
+          {
+            id: botId,
+            role: 'assistant',
+            content: '',
+            modelId: usedModelId,
+            streaming: true,
+            requestedFile: ctx.requestedFile,
+          },
+        ]);
+
+        let rawResponse = '';
+        try {
+          const { received, modelId: streamedModelId } = await processStream(
+            result.response,
+            (chunk) => {
+              rawResponse += chunk;
+              setLocalMessages((prev) =>
+                prev.map((m) => (m.id === botId ? { ...m, content: rawResponse } : m)),
+              );
+            },
+            {
+              signal: controller.signal,
+              onModelId: (id) => {
+                usedModelId = id;
+                setLocalMessages((prev) =>
+                  prev.map((m) => (m.id === botId ? { ...m, modelId: id } : m)),
+                );
+              },
+            },
+          );
+
+          if (streamedModelId) usedModelId = streamedModelId;
+
+          if (!received || !rawResponse.trim()) {
+            throw new Error('Model returned an empty response');
+          }
+
+          setLocalMessages((prev) =>
+            prev.map((m) =>
+              m.id === botId
+                ? { ...m, content: rawResponse, streaming: false, modelId: usedModelId }
+                : m,
+            ),
+          );
+
+          if (isAuthenticated && ctx.workingThreadId) {
+            await appendMessage({
+              threadId: ctx.workingThreadId,
+              role: 'assistant',
+              content: rawResponse,
+              modelId: usedModelId,
+            });
+            persistedAssistantIds.current.add(botId);
+            setLocalMessages((prev) =>
+              prev.filter((m) => m.id !== ctx.userMsgId && m.id !== botId),
+            );
+          }
+
+          lastRetryContext.current = null;
+          assistantReply = rawResponse;
+          succeeded = true;
+          break;
+        } catch (streamError) {
+          if (controller.signal.aborted) {
+            setLocalMessages((prev) =>
+              prev.map((m) => (m.id === botId ? { ...m, streaming: false } : m)),
+            );
+            break;
+          }
+          console.warn(`Stream from ${attempt.label} failed:`, (streamError as Error).message);
+          setLocalMessages((prev) => prev.filter((m) => m.id !== botId));
+        }
+      }
+
+      if (!succeeded && !controller.signal.aborted) {
+        setThinking(false);
+        lastRetryContext.current = ctx;
+        setLocalMessages((prev) => [
+          ...prev,
+          {
+            id: `err-${Date.now()}`,
+            role: 'error',
+            content:
+              rateLimitedMessage ??
+              'The free AI models are busy right now. Please try again in a moment.',
+            retryable: true,
+          },
+        ]);
+      }
+
+      return assistantReply;
+    },
+    [appendMessage, isAuthenticated],
+  );
+
   const sendMessage = useCallback(
     async (text: string, attachments: ChatAttachment[] = [], forceWebSearch = false): Promise<string | null> => {
       if (isProcessing) return null;
@@ -138,7 +296,8 @@ export function ChatPane({ activeThreadId, onThreadCreated, onRequestLogin, onNe
       let assistantReply: string | null = null;
 
       try {
-        setLocalMessages((prev) => [...prev, userMsg]);
+        // Clear any prior retryable error banners on a new send
+        setLocalMessages((prev) => [...prev.filter((m) => m.role !== 'error'), userMsg]);
 
         if (isAuthenticated) {
           if (!workingThreadId) {
@@ -167,123 +326,17 @@ export function ChatPane({ activeThreadId, onThreadCreated, onRequestLogin, onNe
           apiContent,
         );
 
-        const task = detectTaskHint(historyForApi, { hasImages });
-        const models = await refreshSessionModels({ task });
-
-        let succeeded = false;
-
-        const attempts: Array<{ auto: boolean; index: number; label: string }> = [
-          { auto: true, index: 0, label: 'auto' },
-          ...models.slice(0, 5).map((id, index) => ({
-            auto: false,
-            index,
-            label: id,
-          })),
-        ];
-
-        for (const attempt of attempts) {
-          const result = await makeApiRequest(historyForApi, attempt.index, {
-            models,
-            auto: attempt.auto,
-            signal: controller.signal,
+        assistantReply = await runModelFallback(
+          {
+            historyForApi,
+            hasImages,
             forceWebSearch,
-          });
-          if (!result.success) {
-            if (result.aborted || controller.signal.aborted) break;
-            console.warn(`Model ${attempt.label} failed:`, result.error);
-            continue;
-          }
-
-          setThinking(false);
-          const botId = `local-bot-${Date.now()}`;
-          let usedModelId = result.modelId;
-          setLocalMessages((prev) => [
-            ...prev,
-            {
-              id: botId,
-              role: 'assistant',
-              content: '',
-              modelId: usedModelId,
-              streaming: true,
-              requestedFile,
-            },
-          ]);
-
-          let rawResponse = '';
-          try {
-            const { received, modelId: streamedModelId } = await processStream(
-              result.response,
-              (chunk) => {
-                rawResponse += chunk;
-                setLocalMessages((prev) =>
-                  prev.map((m) => (m.id === botId ? { ...m, content: rawResponse } : m)),
-                );
-              },
-              {
-                signal: controller.signal,
-                onModelId: (id) => {
-                  usedModelId = id;
-                  setLocalMessages((prev) =>
-                    prev.map((m) => (m.id === botId ? { ...m, modelId: id } : m)),
-                  );
-                },
-              },
-            );
-
-            if (streamedModelId) usedModelId = streamedModelId;
-
-            if (!received || !rawResponse.trim()) {
-              throw new Error('Model returned an empty response');
-            }
-
-            setLocalMessages((prev) =>
-              prev.map((m) =>
-                m.id === botId
-                  ? { ...m, content: rawResponse, streaming: false, modelId: usedModelId }
-                  : m,
-              ),
-            );
-
-            if (isAuthenticated && workingThreadId) {
-              await appendMessage({
-                threadId: workingThreadId,
-                role: 'assistant',
-                content: rawResponse,
-                modelId: usedModelId,
-              });
-              persistedAssistantIds.current.add(botId);
-              setLocalMessages((prev) =>
-                prev.filter((m) => m.id !== userMsg.id && m.id !== botId),
-              );
-            }
-
-            assistantReply = rawResponse;
-            succeeded = true;
-            break;
-          } catch (streamError) {
-            if (controller.signal.aborted) {
-              setLocalMessages((prev) =>
-                prev.map((m) => (m.id === botId ? { ...m, streaming: false } : m)),
-              );
-              break;
-            }
-            console.warn(`Stream from ${attempt.label} failed:`, (streamError as Error).message);
-            setLocalMessages((prev) => prev.filter((m) => m.id !== botId));
-          }
-        }
-
-        if (!succeeded && !controller.signal.aborted) {
-          setThinking(false);
-          setLocalMessages((prev) => [
-            ...prev,
-            {
-              id: `err-${Date.now()}`,
-              role: 'error',
-              content:
-                'Error: Unable to get a response from any available model. Please try again later.',
-            },
-          ]);
-        }
+            requestedFile,
+            workingThreadId,
+            userMsgId: userMsg.id,
+          },
+          controller,
+        );
       } catch (error) {
         if (controller.signal.aborted) return assistantReply;
         console.error('Unexpected error in sendMessage:', error);
@@ -293,7 +346,8 @@ export function ChatPane({ activeThreadId, onThreadCreated, onRequestLogin, onNe
           {
             id: `err-${Date.now()}`,
             role: 'error',
-            content: 'An unexpected error occurred. Please try again.',
+            content: 'Something went wrong while sending your message. Please try again.',
+            retryable: Boolean(lastRetryContext.current),
           },
         ]);
       } finally {
@@ -315,9 +369,41 @@ export function ChatPane({ activeThreadId, onThreadCreated, onRequestLogin, onNe
       localMessages,
       onThreadCreated,
       remoteMessages,
+      runModelFallback,
     ],
   );
 
+  const retryLastMessage = useCallback(async () => {
+    const ctx = lastRetryContext.current;
+    if (!ctx || isProcessing) return;
+
+    setIsProcessing(true);
+    setThinking(true);
+    setLocalMessages((prev) => prev.filter((m) => m.role !== 'error'));
+    const controller = new AbortController();
+    activeRequest.current = controller;
+
+    try {
+      await runModelFallback(ctx, controller);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      console.error('Unexpected error on retry:', error);
+      setThinking(false);
+      setLocalMessages((prev) => [
+        ...prev,
+        {
+          id: `err-${Date.now()}`,
+          role: 'error',
+          content: 'Something went wrong while retrying. Please try again.',
+          retryable: true,
+        },
+      ]);
+    } finally {
+      if (activeRequest.current === controller) activeRequest.current = null;
+      setIsProcessing(false);
+      setThinking(false);
+    }
+  }, [isProcessing, runModelFallback]);
 
   const checkForUpdates = useCallback(async () => {
     setUpdateStatus('Checking…');
@@ -349,7 +435,6 @@ export function ChatPane({ activeThreadId, onThreadCreated, onRequestLogin, onNe
     setThinking(false);
     setIsProcessing(false);
   }, []);
-
 
   return (
     <div className="chat-pane">
@@ -389,7 +474,12 @@ export function ChatPane({ activeThreadId, onThreadCreated, onRequestLogin, onNe
             </section>
           )}
           {displayMessages.map((m) => (
-            <MessageBubble key={m.id} message={m} />
+            <MessageBubble
+              key={m.id}
+              message={m}
+              onRetry={m.role === 'error' && m.retryable ? () => void retryLastMessage() : undefined}
+              retryDisabled={isProcessing}
+            />
           ))}
           {thinking && <ThinkingIndicator />}
         </div>
