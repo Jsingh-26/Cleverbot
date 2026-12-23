@@ -2563,3 +2563,156 @@ body {
     padding: 8px 8px 8px 10px;
   }
 }
+
+/* ============================================================================
+   Automatic web search, unified + menu, homepage polish (CleverBot)
+   ============================================================================ */
+
+/* BUG FIX: ".chat-pane .input-section { position: absolute }" (specificity 0,2,0)
+   overrode ".input-section--hero { position: static }" (0,1,0), so the hero
+   composer was lifted out of flow and painted over the "Call Nora" pill. */
+.chat-pane .input-section.input-section--hero {
+  position: relative;
+  inset: auto;
+  bottom: auto;
+  z-index: 5;
+}
+
+/* No divider under the header on the minimalist homepage */
+.chat-pane .header.header--minimal,
+.header.header--minimal {
+  border-bottom: 0;
+  box-shadow: none;
+}
+
+/* Hero wordmark */
+.home-stage {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.home-stage::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  width: min(900px, 120vw);
+  height: min(560px, 80vh);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: -1;
+  background: radial-gradient(closest-side, rgba(99, 102, 241, 0.16), rgba(59, 130, 246, 0.07) 45%, transparent 75%);
+  filter: blur(18px);
+}
+[data-theme="light"] .home-stage::before {
+  background: radial-gradient(closest-side, rgba(59, 130, 246, 0.09), rgba(99, 102, 241, 0.035) 50%, transparent 78%);
+}
+.home-wordmark {
+  font-weight: 650;
+  letter-spacing: -0.045em;
+  padding: 0 0.05em;
+  background: linear-gradient(180deg, #ffffff 0%, #dbe4f5 55%, #9fb4dc 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+[data-theme="light"] .home-wordmark {
+  background: linear-gradient(180deg, #0f172a 0%, #1e293b 60%, #3b4a6b 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
+/* Refined pill composer */
+.composer-pill {
+  align-items: center;
+  gap: 4px;
+  border: 1px solid color-mix(in srgb, var(--text-color) 12%, transparent);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 6px 20px color-mix(in srgb, var(--shadow-color) 60%, transparent);
+}
+.composer-pill--hero {
+  padding: 8px 8px 8px 10px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14), 0 10px 30px color-mix(in srgb, var(--shadow-color) 70%, transparent);
+}
+.composer-pill:hover {
+  border-color: color-mix(in srgb, var(--text-color) 20%, transparent);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.14), 0 12px 34px color-mix(in srgb, var(--shadow-color) 80%, transparent);
+}
+.composer-pill:focus-within {
+  border-color: color-mix(in srgb, var(--primary-color) 55%, transparent);
+  box-shadow: 0 10px 32px color-mix(in srgb, var(--shadow-color) 80%, transparent), 0 0 0 3px rgba(59, 130, 246, 0.14);
+}
+.composer-pill #chat-input {
+  padding-inline: 6px;
+  align-self: center;
+}
+
+/* Hero + menu opens downward (composer sits mid-page) */
+.input-section--hero .attach-menu-panel {
+  bottom: auto;
+  top: calc(100% + 0.5rem);
+}
+.attach-menu-panel {
+  min-width: 15.5rem;
+  max-width: min(19rem, calc(100vw - 2rem));
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--surface-raised, var(--bg-color));
+  z-index: 30;
+}
+.attach-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  border-radius: 9px;
+}
+.attach-menu-item:hover { background: var(--hover-color); }
+.attach-menu-item svg { opacity: 0.75; flex-shrink: 0; }
+.attach-menu-hint {
+  margin: 4px 6px 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-color);
+  font-size: 0.72rem;
+  line-height: 1.35;
+  opacity: 0.6;
+  color: var(--text-color);
+}
+
+/* Knowledge Base "N docs loaded" chip */
+.kb-chip-row {
+  width: 100%;
+  max-width: 46rem;
+  margin: 0 auto 8px;
+  display: flex;
+  justify-content: flex-start;
+  padding-left: 6px;
+}
+.kb-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  background: color-mix(in srgb, var(--surface-raised, var(--bg-color)) 80%, transparent);
+  color: var(--text-color);
+  font-size: 0.78rem;
+  opacity: 0.82;
+  cursor: pointer;
+  transition: opacity 0.15s, border-color 0.15s;
+}
+.kb-chip:hover { opacity: 1; border-color: color-mix(in srgb, var(--primary-color) 45%, transparent); }
+.attach-status {
+  margin: 0 auto 6px;
+  font-size: 0.78rem;
+  opacity: 0.7;
+  color: var(--text-color);
+}
+
+.home-call-btn { position: relative; z-index: 1; }
+.home-call-btn:disabled { opacity: 0.6; cursor: progress; }
+
+@media (max-width: 520px) {
+  .home-wordmark { font-size: clamp(2.2rem, 11vw, 2.8rem); }
+  .attach-menu-panel { min-width: 14.5rem; }
+}

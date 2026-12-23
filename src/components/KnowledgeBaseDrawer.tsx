@@ -5,6 +5,8 @@ import { useKnowledgeBase } from '../hooks/useKnowledgeBase';
 type Props = {
   open: boolean;
   onClose: () => void;
+  /** Open straight into the "paste text" form (from the composer's + menu). */
+  initialPaste?: boolean;
 };
 
 function formatBytes(bytes: number): string {
@@ -13,12 +15,21 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export function KnowledgeBaseDrawer({ open, onClose }: Props) {
+export function KnowledgeBaseDrawer({ open, onClose, initialPaste = false }: Props) {
   const { docs, busy, error, clearError, uploadFiles, addPastedText, removeDoc, clearAll } =
     useKnowledgeBase();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
-  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteOpen, setPasteOpen] = useState(initialPaste);
+  const pasteBodyRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (open) setPasteOpen(initialPaste);
+  }, [open, initialPaste]);
+
+  useEffect(() => {
+    if (open && pasteOpen && initialPaste) pasteBodyRef.current?.focus();
+  }, [open, pasteOpen, initialPaste]);
   const [pasteTitle, setPasteTitle] = useState('');
   const [pasteBody, setPasteBody] = useState('');
 
@@ -132,6 +143,7 @@ export function KnowledgeBaseDrawer({ open, onClose }: Props) {
               maxLength={100}
             />
             <textarea
+              ref={pasteBodyRef}
               className="kb-textarea"
               placeholder="Paste policies, product specs, FAQs, or notes…"
               rows={5}

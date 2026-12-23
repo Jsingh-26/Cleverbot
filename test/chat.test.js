@@ -196,7 +196,7 @@ describe('chat serverless function', () => {
             }]
         }));
         assert.equal(response.status, 200);
-        assert.equal(capturedBody.messages[0].content[1].type, 'image_url');
+        assert.equal(capturedBody.messages.find((m) => m.role === 'user').content[1].type, 'image_url');
     });
 
     it('rejects invalid image_url parts', async () => {
@@ -274,7 +274,7 @@ describe('chat serverless function', () => {
 });
 
 
-describe('opt-in web search and rate limiting', () => {
+describe('automatic web search and rate limiting', () => {
     beforeEach(() => {
         resetRateLimits();
         process.env.OPENROUTER_API_KEY = 'sk-or-test-key';
@@ -286,22 +286,48 @@ describe('opt-in web search and rate limiting', () => {
         delete process.env.ACCESS_CODE;
     });
 
-    it('never auto-enables paid web search from keywords like today, latest, or news', () => {
-        assert.equal(needsWebSearch(validMessage('Search the web for this')), false);
-        assert.equal(needsWebSearch(validMessage('What is the weather today?')), false);
-        assert.equal(needsWebSearch(validMessage('What is the latest news?')), false);
+    it('automatically searches for explicit lookups and fresh-fact questions', () => {
+        assert.equal(needsWebSearch(validMessage('Search the web for this')), true);
+        assert.equal(needsWebSearch(validMessage('What is the weather today?')), true);
+        assert.equal(needsWebSearch(validMessage('What is the latest news?')), true);
+        assert.equal(needsWebSearch(validMessage('check online the bitcoin price')), true);
         assert.equal(needsWebSearch(validMessage('Explain recursion simply')), false);
+        assert.equal(needsWebSearch(validMessage('Write a poem about the latest trends')), false);
     });
 
-    it('only attaches the web plugin when forceWebSearch is explicitly true', async () => {
+    it('searches on a short "check" follow-up using the previous question', () => {
+        const msgs = [
+            { role: 'user', content: 'Who won the cricket match?' },
+            { role: 'assistant', content: 'You have not uploaded anything.' },
+            { role: 'user', content: 'check online' },
+        ];
+        assert.equal(needsWebSearch(msgs), true);
+    });
+
+    it('injects free web results and never attaches the paid OpenRouter web plugin', async () => {
         const bodies = [];
-        globalThis.fetch = async (_url, options) => {
+        const urls = [];
+        globalThis.fetch = async (url, options) => {
+            urls.push(String(url));
+            if (String(url).includes('news.google.com')) {
+                return new Response('<rss><channel><item><title>Mumbai weather: warm and cloudy - Mid-Day</title><source>Mid-Day</source><pubDate>Wed, 23 Dec 2026 05:03:00 GMT</pubDate></item></channel></rss>', { status: 200 });
+            }
             bodies.push(JSON.parse(options.body));
             return new Response('data: [DONE]\n\n', { status: 200 });
         };
 
-        await handler(makeRequest({ model: ALLOWED_MODEL, messages: validMessage('What is the weather today?') }));
+        const res = await handler(makeRequest({ model: ALLOWED_MODEL, messages: validMessage('What is the weather today in Mumbai?') }));
+        assert.equal(res.headers.get('X-Web-Search'), '1');
+        assert.equal(res.headers.get('X-Web-Results'), '1');
         assert.equal('plugins' in bodies[0], false);
+        assert.equal(bodies[0].messages[0].role, 'system');
+        assert.match(bodies[0].messages[0].content, /Mumbai weather: warm and cloudy/);
+        assert.match(bodies[0].messages[0].content, /Never tell the user that they have not uploaded anything/);
+
+        const plain = await handler(makeRequest({ model: ALLOWED_MODEL, messages: validMessage('Explain closures') }));
+        assert.equal(plain.headers.get('X-Web-Search'), '0');
+        assert.equal('plugins' in bodies[1], false);
+        assert.match(bodies[1].messages[0].content, /Never tell the user that they have not uploaded anything/);
 
         const forced = await handler(new Request('https://example.test/api/chat', {
             method: 'POST',
@@ -314,7 +340,7 @@ describe('opt-in web search and rate limiting', () => {
         }));
         assert.equal(forced.status, 200);
         assert.equal(forced.headers.get('X-Web-Search'), '1');
-        assert.deepEqual(bodies[1].plugins, [{ id: 'web', max_results: 5 }]);
+        assert.equal('plugins' in bodies[2], false);
     });
 
     it('rate-limits /api/chat per IP with 429 and Retry-After, while honoring ACCESS_CODE bypass', async () => {

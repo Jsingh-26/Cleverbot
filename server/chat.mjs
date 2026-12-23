@@ -16,6 +16,7 @@ import {
     OPENROUTER_FREE_ROUTER
 } from './lib/openrouter-models.mjs';
 import { checkRateLimit, rateLimitResponse } from './lib/rate-limit.mjs';
+import { buildChatSystemPrompt, fetchWebResults, planWebSearch, withSystemPrompt } from './lib/web-search.mjs';
 
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
 
@@ -40,19 +41,15 @@ const MAX_IMAGE_DATA_URL_CHARS = 7_000_000; // ~5MB binary as base64 data URL
 const MAX_PARTS_PER_MESSAGE = 12;
 const DEFAULT_TEMPERATURE = 0.7;
 
-// OpenRouter web search costs credits even with a :free model, so it is strictly
-// opt-in via the user's explicit Web toggle (forceWebSearch: true).
-const WEB_SEARCH_PLUGIN = {
-    id: 'web',
-    max_results: 5
-};
+// Web search is automatic and free: when the latest question asks to look
+// something up online or needs fresh facts (latest, news, price, weather...),
+// the server fetches Google News RSS results and adds them to the system prompt.
+// OpenRouter's paid "web" plugin is not used, so search never spends credits.
+// CHAT_WEB_SEARCH=off disables automatic search.
+const autoSearchEnabled = () => process.env.CHAT_WEB_SEARCH !== 'off';
 
-/**
- * Retained for compatibility; automatic keyword-based web search is disabled
- * so ordinary prompts mentioning "today", "latest", or "news" never spend
- * OpenRouter credits unless the user explicitly toggles Web search on.
- */
-export const needsWebSearch = () => false;
+/** True when this conversation's latest user message should trigger a web search. */
+export const needsWebSearch = (messages) => planWebSearch(messages).search;
 
 const jsonResponse = (status, payload) =>
     new Response(JSON.stringify(payload), {
@@ -271,7 +268,27 @@ export default async (request) => {
     }
     const modelId = resolved.modelId;
 
-    const useWebSearch = Boolean(forceWebSearch);
+    // forceWebSearch is accepted for older clients but search is automatic now.
+    const plan = autoSearchEnabled() || forceWebSearch ? planWebSearch(messages) : { search: false, query: '' };
+    const useWebSearch = plan.search || Boolean(forceWebSearch);
+    let results = null;
+    let query = plan.query;
+    if (useWebSearch) {
+        if (!query) {
+            const lastUser = [...messages].reverse().find((m) => m.role === 'user');
+            query = (typeof lastUser?.content === 'string'
+                ? lastUser.content
+                : (lastUser?.content ?? []).filter((p) => p?.type === 'text').map((p) => p.text).join(' ')).slice(0, 200);
+        }
+        try {
+            results = query ? await fetchWebResults(query) : [];
+        } catch (error) {
+            console.warn('web search failed:', error?.message);
+            results = [];
+        }
+    }
+    const systemPrompt = buildChatSystemPrompt({ results, searched: useWebSearch, query });
+    const outboundMessages = withSystemPrompt(messages, systemPrompt);
 
     let upstream;
     try {
@@ -285,10 +302,9 @@ export default async (request) => {
             },
             body: JSON.stringify({
                 model: modelId,
-                messages,
+                messages: outboundMessages,
                 temperature,
                 stream: true,
-                ...(useWebSearch ? { plugins: [WEB_SEARCH_PLUGIN] } : {})
             })
         });
     } catch (error) {
@@ -308,6 +324,7 @@ export default async (request) => {
     };
     if (resolved.task) headers['X-Task'] = resolved.task;
     headers['X-Web-Search'] = useWebSearch ? '1' : '0';
+    if (useWebSearch) headers['X-Web-Results'] = String(results?.length ?? 0);
 
     return new Response(streamWithModelMeta(upstream.body, modelId), {
         status: 200,

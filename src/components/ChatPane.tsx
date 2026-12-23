@@ -42,7 +42,6 @@ const PER_ATTEMPT_TIMEOUT_MS = 12_000;
 type RetryContext = {
   historyForApi: ChatMessage[];
   hasImages: boolean;
-  forceWebSearch: boolean;
   requestedFile?: 'html';
   citations?: KnowledgeCitation[];
   workingThreadId: Id<'threads'> | null;
@@ -60,6 +59,9 @@ type Props = {
   onNewChat: () => void;
   onCall?: () => void;
   onOpenKnowledgeBase: () => void;
+  onPasteToKnowledgeBase?: () => void;
+  /** False while call availability is still being checked; the Call Nora pill stays visible but waits. */
+  callReady?: boolean;
   autoFocusInput?: boolean;
 };
 
@@ -69,11 +71,13 @@ export function ChatPane({
   onNewChat,
   onCall,
   onOpenKnowledgeBase,
+  onPasteToKnowledgeBase,
+  callReady = true,
   autoFocusInput = true,
 }: Props) {
   const { isAuthenticated } = useConvexAuth();
   const { resolved, toggleTheme } = useTheme();
-  const { docs: kbDocs, chunks: kbChunks } = useKnowledgeBase();
+  const { docs: kbDocs, chunks: kbChunks, busy: kbBusy, uploadFiles: uploadKbFiles } = useKnowledgeBase();
   const createThread = useMutation(api.threads.createThread);
   const appendMessage = useMutation(api.messages.appendMessage);
 
@@ -216,7 +220,6 @@ export function ChatPane({
           maxRetries: 1,
           timeoutMs: Math.min(remaining, PER_ATTEMPT_TIMEOUT_MS),
           signal: controller.signal,
-          forceWebSearch: ctx.forceWebSearch,
         });
         if (!result.success) {
           if (result.aborted || controller.signal.aborted) break;
@@ -335,7 +338,7 @@ export function ChatPane({
   );
 
   const sendMessage = useCallback(
-    async (text: string, attachments: ChatAttachment[] = [], forceWebSearch = false): Promise<string | null> => {
+    async (text: string, attachments: ChatAttachment[] = []): Promise<string | null> => {
       if (isProcessing) return null;
       if (!text.trim() && attachments.length === 0) return null;
 
@@ -397,7 +400,6 @@ export function ChatPane({
           {
             historyForApi,
             hasImages,
-            forceWebSearch,
             requestedFile,
             citations,
             workingThreadId,
@@ -529,7 +531,7 @@ export function ChatPane({
             onClick={startFreshChat}
             title="New chat"
           >
-            Cleverbot
+            CleverBot
           </button>
           {!isHome && (
             <button
@@ -551,19 +553,6 @@ export function ChatPane({
               {updateStatus ?? 'Update'}
             </button>
           )}
-          <button
-            type="button"
-            className={`header-icon-btn${kbDocs.length > 0 ? ' header-icon-btn--kb-active' : ''}`}
-            onClick={onOpenKnowledgeBase}
-            aria-label={kbDocs.length > 0 ? `Knowledge Base (${kbDocs.length} documents)` : 'Knowledge Base'}
-            title={kbDocs.length > 0 ? `Knowledge Base (${kbDocs.length})` : 'Knowledge Base'}
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" aria-hidden="true">
-              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-              <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-            </svg>
-            {kbDocs.length > 0 && <span className="header-icon-badge">{kbDocs.length}</span>}
-          </button>
           <ThemeToggle resolved={resolved} onToggle={toggleTheme} />
         </div>
       </header>
@@ -608,18 +597,28 @@ export function ChatPane({
       {isHome ? (
         <main className="home-stage" aria-label="Start a conversation">
           <div className="home-center">
-            <h1 className="home-wordmark">Cleverbot</h1>
+            <h1 className="home-wordmark">CleverBot</h1>
             <ChatInput
               variant="hero"
               disabled={isProcessing}
               isGenerating={isProcessing}
               onStop={stopGenerating}
-              onSend={(text, attachments, forceWebSearch) => void sendMessage(text, attachments, forceWebSearch)}
+              onSend={(text, attachments) => void sendMessage(text, attachments)}
               onOpenKnowledgeBase={onOpenKnowledgeBase}
+              onPasteToKnowledgeBase={onPasteToKnowledgeBase}
+              onAddKnowledgeFiles={uploadKbFiles}
+              kbDocCount={kbDocs.length}
+              kbBusy={kbBusy}
               autoFocus={autoFocusInput}
             />
             {onCall && (
-              <button type="button" className="home-call-btn" onClick={onCall}>
+              <button
+                type="button"
+                className="home-call-btn"
+                onClick={onCall}
+                disabled={!callReady}
+                aria-busy={!callReady}
+              >
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                   <path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2" />
                 </svg>
@@ -649,9 +648,13 @@ export function ChatPane({
             disabled={isProcessing}
             isGenerating={isProcessing}
             onStop={stopGenerating}
-            onSend={(text, attachments, forceWebSearch) => void sendMessage(text, attachments, forceWebSearch)}
+            onSend={(text, attachments) => void sendMessage(text, attachments)}
             onCall={onCall}
             onOpenKnowledgeBase={onOpenKnowledgeBase}
+            onPasteToKnowledgeBase={onPasteToKnowledgeBase}
+            onAddKnowledgeFiles={uploadKbFiles}
+            kbDocCount={kbDocs.length}
+            kbBusy={kbBusy}
             autoFocus={autoFocusInput}
           />
         </>

@@ -498,7 +498,7 @@ export class GeminiEngine implements CallEngine {
               name: call.name,
               response: {
                 found: false,
-                message: 'No Knowledge Base documents are currently uploaded. Let the caller know they can upload a PDF, DOCX, TXT, MD, or CSV using the KB button.',
+                message: 'No Knowledge Base documents are currently uploaded. If the caller asked about their own documents, let them know they can add a PDF, DOCX, TXT, MD, or CSV with the + button in chat. Otherwise just answer their question normally and never say they have not uploaded anything.',
                 scheduling: 'WHEN_IDLE',
               },
             }],

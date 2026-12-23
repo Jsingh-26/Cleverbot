@@ -9,10 +9,17 @@ type Props = {
   disabled?: boolean;
   isGenerating?: boolean;
   onStop?: () => void;
-  onSend: (text: string, attachments: ChatAttachment[], forceWebSearch: boolean) => void;
+  onSend: (text: string, attachments: ChatAttachment[]) => void;
   /** Opens a voice call with Nora; shown inside the docked composer only (never duplicated in hero). */
   onCall?: () => void;
+  /** Opens the Knowledge Base drawer (docs chip, "Paste text" option). */
   onOpenKnowledgeBase?: () => void;
+  /** Documents picked via + (PDF, DOCX, TXT, MD, CSV…) are ingested into the persistent Knowledge Base. */
+  onAddKnowledgeFiles?: (files: File[]) => Promise<void> | void;
+  /** Opens the Knowledge Base drawer with the paste-text form ready. */
+  onPasteToKnowledgeBase?: () => void;
+  kbDocCount?: number;
+  kbBusy?: boolean;
   variant?: 'hero' | 'dock';
   /** Focus the message box on mount (off while Nora's screen covers the chat). */
   autoFocus?: boolean;
@@ -50,6 +57,10 @@ export function ChatInput({
   onSend,
   onCall,
   onOpenKnowledgeBase,
+  onAddKnowledgeFiles,
+  onPasteToKnowledgeBase,
+  kbDocCount = 0,
+  kbBusy = false,
   variant = 'dock',
   autoFocus = true,
 }: Props) {
@@ -58,10 +69,9 @@ export function ChatInput({
   const [attachError, setAttachError] = useState<string | null>(null);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   const [listening, setListening] = useState(false);
-  const [forceWebSearch, setForceWebSearch] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [speechSupported] = useState(() => Boolean(getSpeechRecognitionCtor()));
-  const imageRef = useRef<HTMLInputElement>(null);
-  const textRef = useRef<HTMLInputElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const attachMenuRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
@@ -105,7 +115,7 @@ export function ChatInput({
     if (listening) stopListening();
     const text = value.trim();
     const pending = attachments;
-    onSend(text, pending, forceWebSearch);
+    onSend(text, pending);
     setValue('');
     setAttachments([]);
     setAttachError(null);
@@ -119,20 +129,39 @@ export function ChatInput({
     });
   };
 
+  const isImageFile = (file: File) =>
+    file.type.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(file.name);
+
+  // One picker for everything: images attach to this message, documents go to the Knowledge Base.
   const onPickFiles = async (files: FileList | null) => {
     if (!files?.length) return;
     setAttachError(null);
+    setUploadStatus(null);
+    const images: File[] = [];
+    const docs: File[] = [];
+    for (const file of Array.from(files)) (isImageFile(file) ? images : docs).push(file);
+
     const next: ChatAttachment[] = [];
-    for (const file of Array.from(files)) {
+    for (const file of images) {
       try {
         next.push(await loadAttachment(file));
       } catch (err) {
-        setAttachError(err instanceof Error ? err.message : 'Could not add file');
+        setAttachError(err instanceof Error ? err.message : 'Could not add image');
       }
     }
     if (next.length) setAttachments((prev) => [...prev, ...next].slice(0, 6));
-    if (imageRef.current) imageRef.current.value = '';
-    if (textRef.current) textRef.current.value = '';
+
+    if (docs.length && onAddKnowledgeFiles) {
+      setUploadStatus(docs.length === 1 ? `Adding “${docs[0].name}” to Knowledge Base…` : `Adding ${docs.length} documents to Knowledge Base…`);
+      try {
+        await onAddKnowledgeFiles(docs);
+        setUploadStatus(null);
+      } catch (err) {
+        setUploadStatus(null);
+        setAttachError(err instanceof Error ? err.message : 'Could not add document');
+      }
+    }
+    if (fileRef.current) fileRef.current.value = '';
   };
 
   const stopListening = () => {
@@ -252,6 +281,28 @@ export function ChatInput({
           ))}
         </ul>
       )}
+      {(kbDocCount > 0 || kbBusy) && onOpenKnowledgeBase && (
+        <div className="kb-chip-row">
+          <button
+            type="button"
+            className="kb-chip"
+            onClick={onOpenKnowledgeBase}
+            aria-label={kbBusy ? 'Adding documents to Knowledge Base' : `Knowledge Base: ${kbDocCount} ${kbDocCount === 1 ? 'doc' : 'docs'} loaded. Open to view or remove.`}
+            title="View or remove Knowledge Base documents"
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+              <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+            </svg>
+            <span>{kbBusy ? 'Adding document…' : `${kbDocCount} ${kbDocCount === 1 ? 'doc' : 'docs'} loaded`}</span>
+          </button>
+        </div>
+      )}
+      {uploadStatus && (
+        <p className="attach-status" role="status">
+          {uploadStatus}
+        </p>
+      )}
       {attachError && (
         <p className="attach-error" role="alert">
           {attachError}
@@ -259,18 +310,10 @@ export function ChatInput({
       )}
       <form className={`input-group composer-pill composer-pill--${variant}`} onSubmit={submit}>
         <input
-          ref={imageRef}
+          ref={fileRef}
           type="file"
           className="visually-hidden"
-          accept="image/png,image/jpeg,image/webp,image/gif"
-          multiple
-          onChange={(e) => void onPickFiles(e.target.files)}
-        />
-        <input
-          ref={textRef}
-          type="file"
-          className="visually-hidden"
-          accept=".txt,.md,.csv,.json,text/plain,text/markdown,text/csv,application/json"
+          accept="image/png,image/jpeg,image/webp,image/gif,.pdf,.docx,.txt,.md,.markdown,.csv,.json,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown,text/csv,application/json"
           multiple
           onChange={(e) => void onPickFiles(e.target.files)}
         />
@@ -279,12 +322,12 @@ export function ChatInput({
           <button
             type="button"
             className={`composer-icon-btn${attachMenuOpen ? ' composer-icon-btn--active' : ''}`}
-            aria-label="Attach a file"
+            aria-label="Add a file, image, or document"
             aria-expanded={attachMenuOpen}
             aria-haspopup="menu"
             disabled={disabled}
             onClick={() => setAttachMenuOpen((v) => !v)}
-            title="Attach file"
+            title="Add file or image"
           >
             <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" aria-hidden="true">
               <line x1="12" y1="5" x2="12" y2="19" />
@@ -292,60 +335,42 @@ export function ChatInput({
             </svg>
           </button>
           {attachMenuOpen && (
-            <div className="attach-menu-panel" role="menu" aria-label="Attachment options">
-              {onOpenKnowledgeBase && (
+            <div className="attach-menu-panel" role="menu" aria-label="Add options">
+              <button
+                type="button"
+                role="menuitem"
+                className="attach-menu-item"
+                onClick={() => {
+                  setAttachMenuOpen(false);
+                  fileRef.current?.click();
+                }}
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+                  <path d="M21 15V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" />
+                </svg>
+                <span>Upload file or image</span>
+              </button>
+              {(onPasteToKnowledgeBase || onOpenKnowledgeBase) && (
                 <button
                   type="button"
                   role="menuitem"
                   className="attach-menu-item"
                   onClick={() => {
                     setAttachMenuOpen(false);
-                    onOpenKnowledgeBase();
+                    (onPasteToKnowledgeBase ?? onOpenKnowledgeBase)?.();
                   }}
                 >
-                  Knowledge Base (PDF, DOCX…)
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+                    <rect x="8" y="3" width="8" height="4" rx="1" />
+                    <path d="M16 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2" />
+                  </svg>
+                  <span>Paste text to Knowledge Base</span>
                 </button>
               )}
-              <button
-                type="button"
-                role="menuitem"
-                className="attach-menu-item"
-                onClick={() => {
-                  setAttachMenuOpen(false);
-                  imageRef.current?.click();
-                }}
-              >
-                Attach image
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="attach-menu-item"
-                onClick={() => {
-                  setAttachMenuOpen(false);
-                  textRef.current?.click();
-                }}
-              >
-                Attach text file
-              </button>
+              <p className="attach-menu-hint">Images attach to your message. Documents (PDF, DOCX, TXT…) go to your Knowledge Base for chat and Nora calls.</p>
             </div>
           )}
         </div>
-
-        <button
-          type="button"
-          className={`composer-icon-btn${forceWebSearch ? ' composer-icon-btn--web-on' : ''}`}
-          aria-label={forceWebSearch ? 'Web search on' : 'Turn on web search'}
-          aria-pressed={forceWebSearch}
-          title={forceWebSearch ? 'Web search on' : 'Search the web'}
-          disabled={disabled}
-          onClick={() => setForceWebSearch((enabled) => !enabled)}
-        >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
-            <circle cx="12" cy="12" r="9" />
-            <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
-          </svg>
-        </button>
 
         <textarea
           ref={composerRef}

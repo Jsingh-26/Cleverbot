@@ -16,6 +16,7 @@ export default function App() {
   const [guestEpoch, setGuestEpoch] = useState(0);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [kbOpen, setKbOpen] = useState(false);
+  const [kbPaste, setKbPaste] = useState(false);
   const [modelEpoch, setModelEpoch] = useState(0);
   // Nora's screen opens first when calls are available; chat sits behind it.
   const [call_, setCall] = useState<{ open: boolean; autoStart: boolean }>({ open: true, autoStart: false });
@@ -55,8 +56,18 @@ export default function App() {
     setSidebarOpen(false);
   }, []);
 
-  const openKb = useCallback(() => setKbOpen(true), []);
-  const closeKb = useCallback(() => setKbOpen(false), []);
+  const openKb = useCallback(() => {
+    setKbPaste(false);
+    setKbOpen(true);
+  }, []);
+  const openKbPaste = useCallback(() => {
+    setKbPaste(true);
+    setKbOpen(true);
+  }, []);
+  const closeKb = useCallback(() => {
+    setKbOpen(false);
+    setKbPaste(false);
+  }, []);
 
   return (
     <div
@@ -92,8 +103,10 @@ export default function App() {
         activeThreadId={activeThreadId}
         onThreadCreated={(id) => setActiveThreadId(id)}
         onNewChat={handleNewChat}
-        onCall={call.engine ? () => setCall({ open: true, autoStart: true }) : undefined}
+        onCall={!call.checked || call.engine ? () => setCall({ open: true, autoStart: true }) : undefined}
+        callReady={Boolean(call.engine)}
         onOpenKnowledgeBase={openKb}
+        onPasteToKnowledgeBase={openKbPaste}
         autoFocusInput={!call_.open && !kbOpen}
       />
       {call_.open && !call.checked && <div className="call-screen" aria-hidden="true" />}
@@ -109,7 +122,7 @@ export default function App() {
           onClose={() => setCall({ open: false, autoStart: false })}
         />
       )}
-      <KnowledgeBaseDrawer open={kbOpen} onClose={closeKb} />
+      <KnowledgeBaseDrawer open={kbOpen} onClose={closeKb} initialPaste={kbPaste} />
     </div>
   );
 }
