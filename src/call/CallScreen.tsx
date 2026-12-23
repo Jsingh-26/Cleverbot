@@ -388,7 +388,7 @@ export function CallScreen({
 
       {creditOpen && (
         <p className="call-credit" role="note">
-          Avatar “Brunette” by Ready Player Me (CC BY-NC 4.0).{' '}
+          Avatar “Business Female 01” from Microsoft RocketBox (MIT).{' '}
           <a href="https://github.com/met4citizen/TalkingHead" target="_blank" rel="noreferrer">TalkingHead</a> and{' '}
           <a href="https://github.com/met4citizen/HeadAudio" target="_blank" rel="noreferrer">HeadAudio</a> (MIT).
         </p>

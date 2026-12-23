@@ -1,5 +1,5 @@
 // Gemini Live engine: Nora's ears, voice and brain come from Gemini Live (free
-// tier); her face is a commercial-safe CC0 3D avatar (MPFB2) drawn in the browser
+// tier); her face is the Microsoft RocketBox Business_Female_01 avatar (MIT) drawn in the browser
 // by TalkingHead with ACESFilmic studio lighting and lip-synced by HeadAudio.
 //
 // Hard-won details kept:
@@ -14,7 +14,7 @@ import { getKnowledgeState, hydrateKnowledgeBase, searchKnowledgeChunks } from '
 
 const WS_URL =
   'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
-const AVATAR = { url: '/avatars/brunette.glb', body: 'F', avatarMood: 'happy', lipsyncLang: 'en' };
+const AVATAR = { url: '/avatars/nora.glb', body: 'F', avatarMood: 'happy', lipsyncLang: 'en' };
 const HEADAUDIO = '/vendor/headaudio/headaudio.min.mjs';
 const CONNECT_TIMEOUT_MS = 10_000;
 
@@ -82,8 +82,9 @@ function framing(): { cameraDistance: number; cameraY: number } {
   const h = Math.max(1, window.visualViewport?.height ?? window.innerHeight);
   const aspect = w / h;
   if (aspect < 0.72) {
-    // Narrow mobile portrait (e.g. 390x844)
-    return { cameraDistance: 0.68, cameraY: 0.56 };
+    // Narrow mobile portrait (e.g. 390x844). Pulled back a little so the
+    // RocketBox avatar's taller hair is never clipped at the top.
+    return { cameraDistance: 0.95, cameraY: 0.56 };
   }
   if (aspect < 1.15) {
     // Tablet / square split-screen
