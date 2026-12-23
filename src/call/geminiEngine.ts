@@ -1,5 +1,5 @@
 // Gemini Live engine: Nora's ears, voice and brain come from Gemini Live (free
-// tier); her face is the Microsoft RocketBox Business_Female_01 avatar (MIT) drawn in the browser
+// tier); her face is a commercial-safe CC0 3D avatar (MPFB2) drawn in the browser
 // by TalkingHead with ACESFilmic studio lighting and lip-synced by HeadAudio.
 //
 // Hard-won details kept:
@@ -14,7 +14,7 @@ import { getKnowledgeState, hydrateKnowledgeBase, searchKnowledgeChunks } from '
 
 const WS_URL =
   'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
-const AVATAR = { url: '/avatars/nora.glb', body: 'F', avatarMood: 'happy', lipsyncLang: 'en' };
+const AVATAR = { url: '/avatars/brunette.glb', body: 'F', avatarMood: 'happy', lipsyncLang: 'en' };
 const HEADAUDIO = '/vendor/headaudio/headaudio.min.mjs';
 const CONNECT_TIMEOUT_MS = 10_000;
 
@@ -82,9 +82,8 @@ function framing(): { cameraDistance: number; cameraY: number } {
   const h = Math.max(1, window.visualViewport?.height ?? window.innerHeight);
   const aspect = w / h;
   if (aspect < 0.72) {
-    // Narrow mobile portrait (e.g. 390x844). Pulled back a little so the
-    // RocketBox avatar's taller hair is never clipped at the top.
-    return { cameraDistance: 0.95, cameraY: 0.56 };
+    // Narrow mobile portrait (e.g. 390x844)
+    return { cameraDistance: 0.68, cameraY: 0.56 };
   }
   if (aspect < 1.15) {
     // Tablet / square split-screen
@@ -209,7 +208,7 @@ export class GeminiEngine implements CallEngine {
       const roomEnv = new RoomEnvironment();
       this.envRT = this.pmrem.fromScene(roomEnv, 0.04);
       head.scene.environment = this.envRT.texture;
-      if ('environmentIntensity' in head.scene) head.scene.environmentIntensity = 0.28;
+      if ('environmentIntensity' in head.scene) head.scene.environmentIntensity = 0.34;
       roomEnv.dispose();
 
       // Gentle cool rim light behind Nora to separate hair/shoulders from the backdrop
@@ -217,11 +216,46 @@ export class GeminiEngine implements CallEngine {
       const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.55);
       rimLight.position.set(-1.2, 2.2, -2.0);
 
+      // Soft warm fill from the front-right, opposite the key, to open up shadows
+      // under the glasses and chin without flattening or washing out her skin.
+      const fillLight = new THREE.DirectionalLight(0xfff1e0, 0.35);
+      fillLight.position.set(1.6, 0.6, 2.2);
+
       head.scene.add(rimLight);
-      this.studioLights = [rimLight];
+      head.scene.add(fillLight);
+      this.studioLights = [rimLight, fillLight];
     } catch (e) {
       console.warn('Studio lighting upgrade skipped:', e);
     }
+  }
+
+  // Anisotropic filtering keeps her eyes, skin, hair and outfit crisp at oblique
+  // angles and on high-DPI screens. Textures and geometry are otherwise untouched.
+  private sharpenAvatarTextures() {
+    const head = this.head;
+    const renderer = head?.renderer;
+    const root = head?.scene ?? head?.armature;
+    if (!renderer || !root) return;
+    try {
+      const maxAniso = Math.min(renderer.capabilities?.getMaxAnisotropy?.() ?? 1, 8);
+      if (maxAniso <= 1) return;
+      const seen = new Set<any>();
+      root.traverse((o: any) => {
+        if (!o.isMesh || !o.material) return;
+        for (const mat of Array.isArray(o.material) ? o.material : [o.material]) {
+          for (const key of TEXTURE_KEYS) {
+            const tex = mat?.[key];
+            if (tex?.isTexture && !seen.has(tex)) {
+              seen.add(tex);
+              if (tex.anisotropy !== maxAniso) {
+                tex.anisotropy = maxAniso;
+                tex.needsUpdate = true;
+              }
+            }
+          }
+        }
+      });
+    } catch { /* cosmetic only */ }
   }
 
   async prepare(el: HTMLElement): Promise<void> {
@@ -234,6 +268,8 @@ export class GeminiEngine implements CallEngine {
         lipsyncModules: [],
         lipsyncLang: 'en',
         cameraView: 'head',
+        // Crisp on high-DPI screens without paying for 3x+ buffers on phones.
+        modelPixelRatio: Math.min(window.devicePixelRatio || 1, 2) / (window.devicePixelRatio || 1),
         ...framing(),
         modelMovementFactor: 0.14,
         avatarIdleEyeContact: 0.75,
@@ -251,6 +287,7 @@ export class GeminiEngine implements CallEngine {
       calmPoses(this.head);
       await this.upgradeStudioLighting();
       await this.head.showAvatar(AVATAR);
+      this.sharpenAvatarTextures();
       this.head.poseName = 'straight';
       this.head.setPoseFromTemplate(this.head.poseTemplates.straight, 0);
       this.head.setView('head', framing());
