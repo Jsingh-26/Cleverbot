@@ -5,6 +5,7 @@
 // fallback, and direct access to the Bring-Your-Own Knowledge Base drawer.
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { CallActivity, CallEngine, CallHeaders, TranscriptChunk } from './types';
+import { BACK_LAYER, useAndroidBackClose } from '../hooks/useAndroidBackClose';
 
 type Props = {
   engineName: 'gemini' | 'nuance';
@@ -68,6 +69,7 @@ export function CallScreen({
   const [captionsOpen, setCaptionsOpen] = useState(false);
   const [captions, setCaptions] = useState<CaptionEntry[]>([]);
   const [typeBarOpen, setTypeBarOpen] = useState(false);
+  useAndroidBackClose(typeBarOpen, () => setTypeBarOpen(false), BACK_LAYER.callTypeBar);
   const [typedText, setTypedText] = useState('');
   const [faceUnavailable, setFaceUnavailable] = useState(false);
   const [status, setStatus] = useState('');

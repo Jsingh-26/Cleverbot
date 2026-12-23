@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import { BACK_LAYER, useAndroidBackClose } from '../hooks/useAndroidBackClose';
 import { useConvexAuth, useMutation, useQuery } from 'convex/react';
 import { api } from '../../convex/_generated/api';
 import type { Id } from '../../convex/_generated/dataModel';
@@ -89,6 +90,7 @@ export function ChatPane({
   const [guestThreads, setGuestThreads] = useState<GuestThread[]>(() => loadGuestThreads());
   const [activeGuestId, setActiveGuestId] = useState<string>(() => `g-${Date.now()}`);
   const [historyOpen, setHistoryOpen] = useState(false);
+  useAndroidBackClose(historyOpen, () => setHistoryOpen(false), BACK_LAYER.history);
 
   const [localMessages, setLocalMessages] = useState<LocalMessage[]>([]);
   const [isProcessing, setIsProcessing] = useState(false);

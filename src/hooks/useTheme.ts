@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { syncNativeSystemBars } from '../lib/nativeSystemBars';
 
 export type ThemePreference = 'light' | 'dark';
 
@@ -17,6 +18,7 @@ export function useTheme() {
   useEffect(() => {
     document.documentElement.dataset.theme = preference;
     localStorage.setItem(STORAGE_KEY, preference);
+    syncNativeSystemBars(preference);
   }, [preference]);
 
   const setTheme = useCallback((theme: ThemePreference) => {

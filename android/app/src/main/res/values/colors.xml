@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Matches the dark theme background of the Cleverbot web app. -->
+    <color name="cleverbot_background">#0B0F17</color>
+    <color name="colorPrimary">#3B82F6</color>
+    <color name="colorPrimaryDark">#0B0F17</color>
+    <color name="colorAccent">#3B82F6</color>
+</resources>

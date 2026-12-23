@@ -9,6 +9,7 @@ import '@fontsource/inter/700.css';
 import '@fontsource/fira-code/400.css';
 import '@fontsource/fira-code/500.css';
 import App from './App';
+import './lib/androidBack';
 import './css/styles.css';
 import 'highlight.js/styles/github.css';
 

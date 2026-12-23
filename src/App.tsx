@@ -8,6 +8,7 @@ import { useKnowledgeBase } from './hooks/useKnowledgeBase';
 import { refreshSessionModels } from './lib/api';
 import { CallScreen } from './call/CallScreen';
 import { useCallMode } from './call/useCallMode';
+import { BACK_LAYER, useAndroidBackClose } from './hooks/useAndroidBackClose';
 
 export default function App() {
   const { isAuthenticated } = useConvexAuth();
@@ -41,6 +42,12 @@ export default function App() {
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [sidebarOpen]);
+
+  // Android Back closes the open call screen (ending any live call cleanly)
+  // instead of closing the app. Overlays opened above it register later and go first.
+  const callScreenVisible = call_.open && (!call.checked || Boolean(call.engine));
+  useAndroidBackClose(callScreenVisible, () => setCall({ open: false, autoStart: false }), BACK_LAYER.callScreen);
+  useAndroidBackClose(sidebarOpen, () => setSidebarOpen(false), BACK_LAYER.history);
 
   const handleNewChat = useCallback(() => {
     setActiveThreadId(null);

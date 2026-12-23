@@ -9,9 +9,12 @@ const config: CapacitorConfig = {
     cleartext: false,
     androidScheme: 'https',
   },
+  // Dark background while the live site loads, instead of a white flash.
+  backgroundColor: '#0b0f17',
   android: {
     allowMixedContent: false,
-    captureInput: true,
+    // Full Android keyboard (suggestions, autocorrect, emoji, swipe typing).
+    captureInput: false,
   },
 };
 

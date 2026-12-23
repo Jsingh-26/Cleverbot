@@ -2716,3 +2716,18 @@ body {
   .home-wordmark { font-size: clamp(2.2rem, 11vw, 2.8rem); }
   .attach-menu-panel { min-width: 14.5rem; }
 }
+
+/* ============================================================================
+   Touch polish (phones): no grey tap flash, no double-tap zoom delay on
+   controls, no accidental text selection on buttons.
+   ============================================================================ */
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+button,
+[role="button"],
+summary {
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+}

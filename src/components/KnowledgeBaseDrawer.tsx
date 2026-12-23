@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react';
 import { ACCEPTED_KB_EXTENSIONS } from '../lib/knowledgeBase';
 import { useKnowledgeBase } from '../hooks/useKnowledgeBase';
+import { BACK_LAYER, useAndroidBackClose } from '../hooks/useAndroidBackClose';
 
 type Props = {
   open: boolean;
@@ -16,6 +17,7 @@ function formatBytes(bytes: number): string {
 }
 
 export function KnowledgeBaseDrawer({ open, onClose, initialPaste = false }: Props) {
+  useAndroidBackClose(open, onClose, BACK_LAYER.knowledgeBase);
   const { docs, busy, error, clearError, uploadFiles, addPastedText, removeDoc, clearAll } =
     useKnowledgeBase();
   const fileInputRef = useRef<HTMLInputElement>(null);
